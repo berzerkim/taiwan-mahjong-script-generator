@@ -1,0 +1,1136 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>牌譜工房 · 台灣麻將劇本生成器</title>
+  <style>
+    :root {
+      --ink: #18352f;
+      --ink-2: #49635d;
+      --paper: #f6f3e9;
+      --paper-2: #fffdf6;
+      --jade: #1f705c;
+      --jade-dark: #145244;
+      --jade-soft: #dcebe3;
+      --cinnabar: #c94734;
+      --gold: #c59a3d;
+      --line: #cfd8cf;
+      --shadow: 0 16px 38px rgba(30, 66, 56, .12);
+      --radius: 16px;
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      color: var(--ink);
+      background:
+        linear-gradient(rgba(31, 112, 92, .035) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(31, 112, 92, .035) 1px, transparent 1px),
+        var(--paper);
+      background-size: 28px 28px;
+      font-family: "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+    }
+
+    button, input, select { font: inherit; }
+    button { cursor: pointer; }
+    :focus-visible { outline: 3px solid rgba(197, 154, 61, .55); outline-offset: 2px; }
+
+    .shell { max-width: 1600px; margin: 0 auto; padding: 22px; }
+    .masthead {
+      display: grid;
+      grid-template-columns: auto 1fr auto;
+      align-items: center;
+      gap: 18px;
+      min-height: 94px;
+      padding: 16px 20px;
+      border: 1px solid var(--line);
+      border-radius: 20px;
+      background: rgba(255, 253, 246, .9);
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(12px);
+    }
+    .brand-mark {
+      display: grid;
+      place-items: center;
+      width: 62px;
+      height: 72px;
+      border: 2px solid var(--jade);
+      border-radius: 9px;
+      background: var(--paper-2);
+      color: var(--cinnabar);
+      font-family: "Songti TC", "STSong", serif;
+      font-weight: 900;
+      font-size: 34px;
+      box-shadow: inset 0 0 0 5px var(--paper-2), inset 0 0 0 6px var(--jade-soft);
+    }
+    .eyebrow {
+      margin: 0 0 5px;
+      color: var(--jade);
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: .2em;
+      text-transform: uppercase;
+    }
+    h1 {
+      margin: 0;
+      font-family: "Songti TC", "STSong", serif;
+      font-size: clamp(24px, 3vw, 40px);
+      line-height: 1;
+      letter-spacing: .04em;
+    }
+    .subtitle { margin: 8px 0 0; color: var(--ink-2); font-size: 13px; }
+    .mast-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+
+    .btn {
+      min-height: 42px;
+      padding: 0 15px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--paper-2);
+      color: var(--ink);
+      font-weight: 750;
+      transition: transform .16s ease, box-shadow .16s ease, border-color .16s ease;
+    }
+    .btn:hover { transform: translateY(-1px); border-color: #91aa9f; box-shadow: 0 7px 16px rgba(30, 66, 56, .1); }
+    .btn.primary { border-color: var(--jade); background: var(--jade); color: white; }
+    .btn.danger { color: var(--cinnabar); }
+
+    .workspace {
+      display: grid;
+      grid-template-columns: minmax(310px, 370px) minmax(0, 1fr);
+      align-items: start;
+      gap: 18px;
+      margin-top: 18px;
+    }
+    .panel {
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      background: rgba(255, 253, 246, .94);
+      box-shadow: 0 8px 24px rgba(30, 66, 56, .07);
+    }
+    .controls { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow: auto; }
+    .panel-head { padding: 17px 18px 12px; border-bottom: 1px solid var(--line); }
+    .panel-head h2 { margin: 0; font-family: "Songti TC", "STSong", serif; font-size: 21px; }
+    .panel-head p { margin: 5px 0 0; color: var(--ink-2); font-size: 12px; }
+    .form-section { padding: 15px 18px; border-bottom: 1px solid var(--line); }
+    .form-section:last-child { border-bottom: 0; }
+    .section-label {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin: 0 0 12px;
+      color: var(--jade);
+      font-size: 12px;
+      font-weight: 900;
+      letter-spacing: .08em;
+    }
+    .section-label::before { content: ""; width: 18px; height: 3px; background: var(--cinnabar); }
+    .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .field { min-width: 0; }
+    .field.wide { grid-column: 1 / -1; }
+    label { display: block; margin-bottom: 5px; color: var(--ink-2); font-size: 11px; font-weight: 750; }
+    input, select, textarea {
+      width: 100%;
+      padding: 0 10px;
+      border: 1px solid #bfcac2;
+      border-radius: 8px;
+      background: #fffef9;
+      color: var(--ink);
+    }
+    input, select { height: 39px; }
+    textarea {
+      min-height: 76px;
+      padding: 9px 10px;
+      resize: vertical;
+      line-height: 1.5;
+    }
+    .field-help { margin: 5px 0 0; color: var(--ink-2); font-size: 10px; line-height: 1.45; }
+    input:invalid { border-color: var(--cinnabar); }
+    .check-row { display: flex; align-items: center; gap: 8px; margin-top: 10px; color: var(--ink-2); font-size: 12px; }
+    .check-row input { width: 17px; height: 17px; accent-color: var(--jade); }
+    .generate {
+      width: 100%;
+      min-height: 52px;
+      border: 0;
+      border-radius: 11px;
+      background: linear-gradient(135deg, var(--jade), var(--jade-dark));
+      color: white;
+      font-weight: 900;
+      letter-spacing: .08em;
+      box-shadow: 0 12px 24px rgba(31, 112, 92, .24);
+    }
+
+    .main { display: grid; gap: 16px; min-width: 0; }
+    .status {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      align-items: center;
+      gap: 16px;
+      padding: 15px 18px;
+    }
+    .status strong { display: block; margin-bottom: 3px; }
+    .status span { color: var(--ink-2); font-size: 12px; }
+    .status.error { border-color: #e2aaa0; background: #fff4f1; }
+    .status.ok { border-color: #a9c8b8; background: #f1faf5; }
+    .status-chip {
+      padding: 7px 10px;
+      border-radius: 999px;
+      background: var(--jade-soft);
+      color: var(--jade-dark);
+      font-size: 11px;
+      font-weight: 900;
+      white-space: nowrap;
+    }
+
+    .room-editor { overflow: hidden; }
+    .room-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; }
+    .room-toolbar h2 { margin: 0; font-family: "Songti TC", "STSong", serif; font-size: 20px; }
+    .room-toolbar p { margin: 3px 0 0; color: var(--ink-2); font-size: 11px; }
+    .table-wrap { overflow: auto; border-top: 1px solid var(--line); }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th {
+      position: sticky;
+      top: 0;
+      z-index: 1;
+      padding: 10px 9px;
+      background: #e7eee9;
+      color: var(--jade-dark);
+      text-align: left;
+      white-space: nowrap;
+    }
+    td { padding: 8px 9px; border-top: 1px solid #e4e8e3; white-space: nowrap; }
+    tbody tr:hover { background: rgba(220, 235, 227, .42); }
+    .room-input { min-width: 92px; height: 32px; padding: 0 7px; }
+    .room-name { min-width: 94px; }
+
+    .empty {
+      display: grid;
+      place-items: center;
+      min-height: 300px;
+      padding: 40px;
+      text-align: center;
+    }
+    .empty-tile {
+      display: grid;
+      place-items: center;
+      width: 76px;
+      height: 92px;
+      margin-bottom: 18px;
+      border: 2px solid var(--jade);
+      border-radius: 11px;
+      background: white;
+      color: var(--cinnabar);
+      font: 900 42px "Songti TC", serif;
+      transform: rotate(-4deg);
+    }
+    .empty h2 { margin: 0 0 7px; font-family: "Songti TC", serif; }
+    .empty p { max-width: 460px; margin: 0; color: var(--ink-2); font-size: 13px; }
+
+    .variant { overflow: hidden; }
+    .variant-head {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      align-items: start;
+      gap: 14px;
+      padding: 16px 18px;
+      border-bottom: 1px solid var(--line);
+    }
+    .variant-title { display: flex; align-items: baseline; flex-wrap: wrap; gap: 10px; }
+    .variant-title h3 { margin: 0; font-family: "Songti TC", serif; font-size: 22px; }
+    .variant-title span { color: var(--cinnabar); font-size: 12px; font-weight: 900; }
+    .metrics { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 8px; }
+    .metric { padding: 5px 8px; border: 1px solid var(--line); border-radius: 7px; color: var(--ink-2); font-size: 11px; background: white; }
+    .metric b { color: var(--ink); }
+    .chart { width: 250px; height: 70px; overflow: visible; }
+    .chart .grid { stroke: #dfe6df; stroke-width: 1; }
+    .chart .line { fill: none; stroke: var(--jade); stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; }
+    .chart .dot { fill: var(--paper-2); stroke: var(--jade); stroke-width: 2; }
+    .chart .last { fill: var(--cinnabar); stroke: var(--cinnabar); }
+    .result-win { color: var(--jade); font-weight: 900; }
+    .result-loss { color: var(--cinnabar); font-weight: 900; }
+    .tai-badge {
+      display: inline-grid;
+      place-items: center;
+      min-width: 29px;
+      height: 29px;
+      border: 1px solid var(--gold);
+      border-radius: 7px;
+      background: #fffaf0;
+      font-weight: 900;
+    }
+    .money { font-variant-numeric: tabular-nums; }
+    .danger-money { color: var(--cinnabar); font-weight: 900; }
+
+    .toast {
+      position: fixed;
+      right: 20px;
+      bottom: 20px;
+      z-index: 10;
+      max-width: 360px;
+      padding: 12px 15px;
+      border-radius: 10px;
+      background: var(--ink);
+      color: white;
+      box-shadow: var(--shadow);
+      transform: translateY(24px);
+      opacity: 0;
+      pointer-events: none;
+      transition: .2s ease;
+    }
+    .toast.show { transform: translateY(0); opacity: 1; }
+
+    @media (max-width: 980px) {
+      .workspace { grid-template-columns: 1fr; }
+      .controls { position: static; max-height: none; }
+      .masthead { grid-template-columns: auto 1fr; }
+      .mast-actions { grid-column: 1 / -1; justify-content: flex-start; }
+      .variant-head { grid-template-columns: 1fr; }
+      .chart { width: 100%; }
+    }
+    @media (max-width: 580px) {
+      .shell { padding: 10px; }
+      .masthead { padding: 13px; gap: 12px; }
+      .brand-mark { width: 50px; height: 60px; font-size: 29px; }
+      .fields { grid-template-columns: 1fr; }
+      .field.wide { grid-column: auto; }
+      .status { grid-template-columns: 1fr; }
+      .variant-head { padding: 14px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      * { scroll-behavior: auto !important; transition: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header class="masthead">
+      <div class="brand-mark" aria-hidden="true">台</div>
+      <div>
+        <p class="eyebrow">Taiwan Mahjong · Script Lab</p>
+        <h1>牌譜工房</h1>
+        <p class="subtitle">在本機生成、驗算與匯出台灣麻將 1v3 機器人數值劇本</p>
+      </div>
+      <div class="mast-actions">
+        <button class="btn" id="saveConfig">匯出設定</button>
+        <button class="btn" id="loadConfig">匯入設定</button>
+        <button class="btn" id="exportCsv">匯出 CSV</button>
+        <button class="btn" id="exportJson">匯出 JSON</button>
+        <button class="btn danger" id="resetAll">恢復預設</button>
+        <input type="file" id="fileInput" accept=".json" hidden />
+      </div>
+    </header>
+
+    <div class="workspace">
+      <aside class="panel controls">
+        <div class="panel-head">
+          <h2>生成條件</h2>
+          <p>所有資料只保存在你的瀏覽器，不會上傳。</p>
+        </div>
+
+        <div class="form-section">
+          <p class="section-label">基本資訊</p>
+          <div class="fields">
+            <div class="field">
+              <label for="initial">初始貨幣</label>
+              <input id="initial" data-setting="initial" type="number" min="0" step="1" />
+            </div>
+            <div class="field">
+              <label for="seed">隨機種子</label>
+              <input id="seed" data-setting="seed" type="number" step="1" />
+            </div>
+          </div>
+        </div>
+
+        <div class="form-section">
+          <p class="section-label">破產局數與勝局</p>
+          <div class="fields">
+            <div class="field">
+              <label for="minRounds">最少破產局數</label>
+              <input id="minRounds" data-setting="minRounds" type="number" min="1" max="100" placeholder="留空＝不限" />
+            </div>
+            <div class="field">
+              <label for="maxRounds">最多破產局數</label>
+              <input id="maxRounds" data-setting="maxRounds" type="number" min="1" max="100" placeholder="留空＝不限" />
+            </div>
+            <div class="field">
+              <label for="minWins">最少勝局</label>
+              <input id="minWins" data-setting="minWins" type="number" min="0" max="100" placeholder="留空＝不限" />
+            </div>
+            <div class="field">
+              <label for="maxWins">最多勝局</label>
+              <input id="maxWins" data-setting="maxWins" type="number" min="0" max="100" placeholder="留空＝不限" />
+            </div>
+          </div>
+        </div>
+
+        <div class="form-section">
+          <p class="section-label">玩家動線</p>
+          <div class="fields">
+            <div class="field wide">
+              <label for="room">未填動線時使用房間</label>
+              <select id="room" data-setting="room"></select>
+            </div>
+            <div class="field wide">
+              <label for="roomRoute">逐局房間路線</label>
+              <textarea id="roomRoute" data-setting="roomRoute" placeholder="留空表示全程使用所选房间"></textarea>
+              <p class="field-help">例如：新手館*2,初級館*2,新手館*4。升場補至新房上限；其他換房最多帶入目前餘額與新房上限的較小值。每次帶入須達房間下限，只在路線最後一局破產。</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="form-section">
+          <p class="section-label">台數範圍</p>
+          <div class="fields">
+            <div class="field">
+              <label for="winTaiMin">勝局最小台</label>
+              <input id="winTaiMin" data-setting="winTaiMin" type="number" min="1" placeholder="留空＝不限（至少1台）" />
+            </div>
+            <div class="field">
+              <label for="winTaiMax">勝局最大台</label>
+              <input id="winTaiMax" data-setting="winTaiMax" type="number" min="1" placeholder="留空＝不限" />
+            </div>
+            <div class="field">
+              <label for="lossTaiMin">負局最小台</label>
+              <input id="lossTaiMin" data-setting="lossTaiMin" type="number" min="1" placeholder="留空＝不限（至少1台）" />
+            </div>
+            <div class="field">
+              <label for="lossTaiMax">負局最大台</label>
+              <input id="lossTaiMax" data-setting="lossTaiMax" type="number" min="1" placeholder="留空＝不限" />
+            </div>
+          </div>
+          <p class="field-help">生成器會在範圍內隨機分散台數；若最小值與最大值相同，則該結果只能使用固定台數。</p>
+        </div>
+
+        <div class="form-section">
+          <p class="section-label">節奏限制</p>
+          <div class="fields">
+            <div class="field">
+              <label for="maxWinStreak">最大連勝</label>
+              <input id="maxWinStreak" data-setting="maxWinStreak" type="number" min="1" placeholder="留空＝不限" />
+            </div>
+            <div class="field">
+              <label for="maxLossStreak">最大連負</label>
+              <input id="maxLossStreak" data-setting="maxLossStreak" type="number" min="1" placeholder="留空＝不限" />
+            </div>
+          </div>
+          <p class="field-help">所有生成條件都可留空，留空表示不限制。工具固定生成 3 套不同劇本。</p>
+        </div>
+
+        <div class="form-section">
+          <p class="section-label">結算倍率</p>
+          <div class="fields">
+            <div class="field">
+              <label for="ronWinMulti">點炮贏倍率</label>
+              <input id="ronWinMulti" data-setting="ronWinMulti" type="number" min="1" />
+            </div>
+            <div class="field">
+              <label for="tsumoWinMulti">自摸贏倍率</label>
+              <input id="tsumoWinMulti" data-setting="tsumoWinMulti" type="number" min="1" />
+            </div>
+            <div class="field">
+              <label for="discardLossMulti">點炮輸倍率</label>
+              <input id="discardLossMulti" data-setting="discardLossMulti" type="number" min="1" />
+            </div>
+            <div class="field">
+              <label for="tsumoLossMulti">他家自摸輸倍率</label>
+              <input id="tsumoLossMulti" data-setting="tsumoLossMulti" type="number" min="1" />
+            </div>
+          </div>
+        </div>
+
+        <div class="form-section">
+          <button class="generate" id="generate">生成 3 套破產劇本</button>
+        </div>
+      </aside>
+
+      <main class="main">
+        <section class="panel status" id="status">
+          <div>
+            <strong>等待生成</strong>
+            <span>修改左側條件，再生成不同節奏的劇本。</span>
+          </div>
+          <span class="status-chip">本機離線工具</span>
+        </section>
+
+        <section class="panel room-editor">
+          <div class="room-toolbar">
+            <div>
+              <h2>房間數值</h2>
+              <p>修改後立即參與下一次生成；上限 -1 代表無限。</p>
+            </div>
+            <button class="btn" id="addRoom">新增房間</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>房間名</th>
+                  <th>下限</th>
+                  <th>上限</th>
+                  <th>底</th>
+                  <th>台價</th>
+                  <th>3台分數</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody id="roomRows"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="results">
+          <div class="panel empty">
+            <div>
+              <div class="empty-tile">發</div>
+              <h2>尚未生成牌譜</h2>
+              <p>工具會在條件範圍內尋找三套不同劇本，並驗證玩家只在最後一局跌破當前房間下限。</p>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    const DEFAULTS = {
+      settings: {
+        initial: 2000, room: "新手館", roomRoute: "",
+        minRounds: 7, maxRounds: 10, minWins: 2, maxWins: 4,
+        winTaiMin: 1, winTaiMax: 3,
+        lossTaiMin: 3, lossTaiMax: 8, maxWinStreak: 4, maxLossStreak: 2,
+        seed: 20261217,
+        ronWinMulti: 1, tsumoWinMulti: 3, discardLossMulti: 1, tsumoLossMulti: 1
+      },
+      rooms: [
+        { name: "新手館", min: 2000, max: 10000, base: 100, tai: 100 },
+        { name: "初級館", min: 5000, max: 50000, base: 250, tai: 250 },
+        { name: "中級館", min: 25000, max: 250000, base: 1250, tai: 1250 },
+        { name: "高級館", min: 50000, max: 500000, base: 2500, tai: 2500 },
+        { name: "大師館", min: 100000, max: 1000000, base: 5000, tai: 5000 },
+        { name: "精英館", min: 500000, max: -1, base: 25000, tai: 25000 }
+      ]
+    };
+
+    const STORAGE_KEY = "mahjong-script-lab-room-bankruptcy-v1";
+    let state = loadLocal();
+    let generated = [];
+
+    function clone(value) { return JSON.parse(JSON.stringify(value)); }
+    function loadLocal() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+        if (!saved?.settings || !saved?.rooms) return clone(DEFAULTS);
+        const settings = { ...clone(DEFAULTS.settings), ...saved.settings };
+        if (saved.settings.minWins === undefined) settings.minWins = Math.max(0, Math.min(settings.wins ?? 2, settings.maxRounds));
+        if (saved.settings.maxWins === undefined) settings.maxWins = Math.max(settings.minWins, Math.min(settings.wins ?? 4, settings.maxRounds));
+        return { settings, rooms: saved.rooms };
+      } catch { return clone(DEFAULTS); }
+    }
+    function saveLocal() { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
+    function n(value) { return Number(value) || 0; }
+    function money(value) { return new Intl.NumberFormat("zh-TW").format(value); }
+    function escapeHtml(value) {
+      return String(value).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;" }[c]));
+    }
+    function toast(message) {
+      const el = document.getElementById("toast");
+      el.textContent = message;
+      el.classList.add("show");
+      clearTimeout(toast.timer);
+      toast.timer = setTimeout(() => el.classList.remove("show"), 2200);
+    }
+    function mulberry32(seed) {
+      return function() {
+        let t = seed += 0x6D2B79F5;
+        t = Math.imul(t ^ t >>> 15, t | 1);
+        t ^= t + Math.imul(t ^ t >>> 7, t | 61);
+        return ((t ^ t >>> 14) >>> 0) / 4294967296;
+      };
+    }
+    function shuffle(array, rng) {
+      for (let i = array.length - 1; i > 0; i--) {
+        const j = Math.floor(rng() * (i + 1));
+        [array[i], array[j]] = [array[j], array[i]];
+      }
+      return array;
+    }
+    function download(name, content, type) {
+      const blob = new Blob(["\ufeff", content], { type });
+      const url = URL.createObjectURL(blob);
+      const a = Object.assign(document.createElement("a"), { href: url, download: name });
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 500);
+    }
+
+    function renderForm() {
+      document.querySelectorAll("[data-setting]").forEach(el => {
+        const key = el.dataset.setting;
+        if (el.type === "checkbox") el.checked = Boolean(state.settings[key]);
+        else el.value = state.settings[key] ?? "";
+      });
+      renderRoomSelect();
+      renderRooms();
+    }
+
+    function readForm() {
+      document.querySelectorAll("[data-setting]").forEach(el => {
+        const key = el.dataset.setting;
+        state.settings[key] = el.type === "checkbox" ? el.checked :
+          el.type === "number" ? (el.value.trim() === "" ? null : Number(el.value)) : el.value;
+      });
+      saveLocal();
+    }
+
+    function renderRoomSelect() {
+      const select = document.getElementById("room");
+      const current = state.settings.room;
+      select.innerHTML = state.rooms.map(r => `<option value="${escapeHtml(r.name)}">${escapeHtml(r.name)}</option>`).join("");
+      if (state.rooms.some(r => r.name === current)) select.value = current;
+      else {
+        state.settings.room = state.rooms[0]?.name || "";
+        select.value = state.settings.room;
+      }
+    }
+
+    function renderRooms() {
+      document.getElementById("roomRows").innerHTML = state.rooms.map((room, index) => `
+        <tr data-room-index="${index}">
+          <td><input class="room-input room-name" data-key="name" value="${escapeHtml(room.name)}"></td>
+          <td><input class="room-input" data-key="min" type="number" min="0" value="${room.min}"></td>
+          <td><input class="room-input" data-key="max" type="number" min="-1" value="${room.max}"></td>
+          <td><input class="room-input" data-key="base" type="number" min="0" value="${room.base}"></td>
+          <td><input class="room-input" data-key="tai" type="number" min="1" value="${room.tai}"></td>
+          <td class="money">${money(room.base + room.tai * 3)}</td>
+          <td><button class="btn danger delete-room" ${state.rooms.length === 1 ? "disabled" : ""}>刪除</button></td>
+        </tr>
+      `).join("");
+    }
+
+    function validate(s, room, routeInfo) {
+      const errors = [];
+      if (!room) errors.push("請選擇有效房間");
+      if (s.initial < 0) errors.push("初始貨幣不能為負");
+      if (s.minRounds != null && (s.minRounds < 1 || s.minRounds > 100)) {
+        errors.push("最少破產局數填寫時必須為 1～100；留空表示不限制");
+      }
+      if (s.maxRounds != null && (s.maxRounds < 1 || s.maxRounds > 100)) {
+        errors.push("最多破產局數填寫時必須為 1～100；留空表示不限制");
+      }
+      if (s.minRounds != null && s.maxRounds != null && s.maxRounds < s.minRounds) {
+        errors.push("破產局數必須滿足：1 ≤ 最少局數 ≤ 最多局數 ≤ 100");
+      }
+      if (s.minWins != null && s.minWins < 0) errors.push("最少勝局不能小於 0；留空表示不限制");
+      if (s.maxWins != null && s.maxWins < 0) errors.push("最多勝局不能小於 0；留空表示不限制");
+      if (s.minWins != null && s.maxWins != null && s.maxWins < s.minWins) {
+        errors.push("最多勝局不能小於最少勝局");
+      }
+      if (s.winTaiMin != null && s.winTaiMin < 1) errors.push("勝局最小台不能小於 1");
+      if (s.winTaiMax != null && s.winTaiMax < 1) errors.push("勝局最大台不能小於 1");
+      if (s.winTaiMin != null && s.winTaiMax != null && s.winTaiMax < s.winTaiMin) errors.push("勝局最大台不能小於最小台");
+      if (s.lossTaiMin != null && s.lossTaiMin < 1) errors.push("負局最小台不能小於 1");
+      if (s.lossTaiMax != null && s.lossTaiMax < 1) errors.push("負局最大台不能小於 1");
+      if (s.lossTaiMin != null && s.lossTaiMax != null && s.lossTaiMax < s.lossTaiMin) errors.push("負局最大台不能小於最小台");
+      if (s.maxWinStreak != null && s.maxWinStreak < 1) errors.push("最大連勝填寫時至少為 1；留空表示不限制");
+      if (s.maxLossStreak != null && s.maxLossStreak < 1) errors.push("最大連敗填寫時至少為 1；留空表示不限制");
+      if (room && (room.base < 0 || room.tai <= 0 || room.min < 0)) errors.push("房間底、台價或下限無效");
+      state.rooms.forEach(item => {
+        if (item.max !== -1 && item.max < item.min) errors.push(`「${item.name}」上限不能小於下限`);
+      });
+      if (routeInfo?.error) errors.push(routeInfo.error);
+      if (routeInfo?.rooms?.length && (
+        (s.minRounds != null && routeInfo.rooms.length < s.minRounds) ||
+        (s.maxRounds != null && routeInfo.rooms.length > s.maxRounds)
+      )) {
+        errors.push(`玩家動線共 ${routeInfo.rooms.length} 局，不在期望的 ${s.minRounds ?? "不限"}～${s.maxRounds ?? "不限"} 局內`);
+      }
+      if (routeInfo?.rooms?.length) {
+        for (let i = 1; i < routeInfo.rooms.length; i++) {
+          const previousRank = state.rooms.indexOf(routeInfo.rooms[i - 1]);
+          const currentRank = state.rooms.indexOf(routeInfo.rooms[i]);
+          if (currentRank > previousRank && routeInfo.rooms[i].max === -1) {
+            errors.push(`第 ${i + 1} 局升入「${routeInfo.rooms[i].name}」，但該房上限為 -1，無法重置餘額`);
+            break;
+          }
+        }
+      }
+      return errors;
+    }
+
+    function streak(schedule, value) {
+      let current = 0, max = 0;
+      schedule.forEach(v => {
+        current = v === value ? current + 1 : 0;
+        max = Math.max(max, current);
+      });
+      return max;
+    }
+
+    function scheduleScore(schedule, style) {
+      const count = schedule.length;
+      let transitions = 0, earlyWins = 0, lateLosses = 0, matches = 0;
+      schedule.forEach((value, i) => {
+        if (i && value !== schedule[i - 1]) transitions++;
+        if (value === "贏") earlyWins += count - i;
+        else lateLosses += i + 1;
+        const ratio = i / Math.max(1, count - 1);
+        const target = ratio < .25 ? "贏" : ratio > .72 ? "輸" : i % 2 === 0 ? "贏" : "輸";
+        if (value === target) matches++;
+      });
+      if (style === "前甜後壓") return earlyWins * 3 + lateLosses * 2 + transitions;
+      if (style === "均勻波動") return transitions * 10 - streak(schedule, "贏") - streak(schedule, "輸");
+      return matches * 10 + transitions * 2 + lateLosses;
+    }
+
+    function createSchedule(s, style, rng, used) {
+      const base = [...Array(s.wins).fill("贏"), ...Array(s.rounds - s.wins).fill("輸")];
+      const candidates = [];
+      for (let attempt = 0; attempt < 7000; attempt++) {
+        const candidate = shuffle([...base], rng);
+        const key = candidate.join("");
+        if (used.has(key)) continue;
+        if (s.maxWinStreak != null && streak(candidate, "贏") > s.maxWinStreak) continue;
+        if (s.maxLossStreak != null && streak(candidate, "輸") > s.maxLossStreak) continue;
+        candidates.push({ score: scheduleScore(candidate, style), candidate });
+      }
+      candidates.sort((a, b) => b.score - a.score);
+      if (!candidates.length) return null;
+      return candidates[Math.floor(rng() * Math.min(35, candidates.length))].candidate;
+    }
+
+    function choosePositions(schedule, result, count, rng) {
+      const positions = schedule.map((v, i) => v === result ? i : -1).filter(i => i >= 0);
+      shuffle(positions, rng);
+      return new Set(positions.slice(0, count));
+    }
+
+    function parseRoomRoute(s, rounds = null) {
+      if (!String(s.roomRoute || "").trim()) {
+        const room = state.rooms.find(item => item.name === s.room);
+        return { rooms: rounds == null ? [] : Array(rounds).fill(room), fixed: false };
+      }
+      const expanded = [];
+      const tokens = String(s.roomRoute).split(/[,，;；\n]+/).map(v => v.trim()).filter(Boolean);
+      for (const token of tokens) {
+        const match = token.match(/^(.+?)(?:\s*[xX×*]\s*(\d+))?$/);
+        if (!match) return { error: `无法识别房间路线：${token}` };
+        const name = match[1].trim();
+        const room = state.rooms.find(item => item.name === name);
+        if (!room) return { error: `房间路线中不存在“${name}”` };
+        const count = Math.max(1, Number(match[2] || 1));
+        for (let i = 0; i < count; i++) expanded.push(room);
+      }
+      if (rounds != null && expanded.length !== rounds) {
+        return { error: `玩家動線共 ${expanded.length} 局，不能作為 ${rounds} 局劇本。` };
+      }
+      return { rooms: expanded, fixed: true };
+    }
+
+    function automaticTaiCap(s, roomsByRound) {
+      const finiteAnchors = [s.initial, ...roomsByRound.flatMap(room => [
+        room.min,
+        room.max === -1 ? 0 : room.max
+      ])].filter(value => Number.isFinite(value) && value >= 0);
+      const largestBalance = Math.max(1, ...finiteAnchors);
+      const caps = roomsByRound.map(room =>
+        Math.max(0, Math.ceil((largestBalance - room.base) / Math.max(1, room.tai)) + 2)
+      );
+      return Math.max(50, ...caps);
+    }
+
+    function assignTais(s, roomsByRound, schedule, methods, style, rng) {
+      let states = new Map([[s.initial, []]]);
+      const autoCap = automaticTaiCap(s, roomsByRound);
+      for (let index = 0; index < schedule.length; index++) {
+        const result = schedule[index], method = methods[index];
+        const room = roomsByRound[index];
+        const finalRound = index === schedule.length - 1;
+        let low, high, multiplier, sign, preferred;
+        if (result === "贏") {
+          low = s.winTaiMin ?? 1; high = s.winTaiMax ?? autoCap; sign = 1;
+          multiplier = method === "自摸" ? s.tsumoWinMulti : s.ronWinMulti;
+          const naturalHigh = s.winTaiMax == null ? Math.min(high, low + 8) : high;
+          preferred = low + Math.floor(rng() * (naturalHigh - low + 1));
+        } else {
+          low = s.lossTaiMin ?? 1; high = s.lossTaiMax ?? autoCap; sign = -1;
+          multiplier = method === "自摸" ? s.tsumoLossMulti : s.discardLossMulti;
+          const leavesCurrentRoomLater = roomsByRound.slice(index + 1).some(nextRoom => nextRoom !== room);
+          if (leavesCurrentRoomLater) {
+            preferred = low;
+          } else {
+            let finalSegmentStart = index;
+            while (finalSegmentStart > 0 && roomsByRound[finalSegmentStart - 1] === room) finalSegmentStart--;
+            const pressure = (index - finalSegmentStart) / Math.max(1, schedule.length - 1 - finalSegmentStart);
+            preferred = style === "均勻波動"
+              ? Math.round(low + (high - low) * .35)
+              : Math.round(low + (high - low) * (.12 + pressure * .68));
+          }
+        }
+        const options = Array.from({ length: high - low + 1 }, (_, i) => low + i)
+          .map(value => ({ value, tie: rng() }))
+          .sort((a, b) => Math.abs(a.value - preferred) - Math.abs(b.value - preferred) || a.tie - b.tie)
+          .map(x => x.value);
+        const next = new Map();
+        for (const [balance, path] of states) {
+          const buyIn = room.max === -1 ? balance : Math.min(balance, room.max);
+          for (const tai of options) {
+            const rawAmount = multiplier * (room.base + room.tai * tai);
+            const delta = sign > 0 ? rawAmount : -Math.min(buyIn, rawAmount);
+            const ending = Math.max(0, balance + delta);
+            if (!finalRound) {
+              if (ending < room.min) continue;
+              const nextRoom = roomsByRound[index + 1];
+              const currentRank = state.rooms.indexOf(room);
+              const nextRank = state.rooms.indexOf(nextRoom);
+              let nextOpening = ending;
+              if (nextRank > currentRank) {
+                if (nextRoom.max === -1) continue;
+                nextOpening = nextRoom.max;
+              } else if (nextRank < currentRank && nextRoom.max !== -1) {
+                nextOpening = Math.min(ending, nextRoom.max);
+              }
+              if (nextOpening < nextRoom.min) continue;
+              if (!next.has(nextOpening)) next.set(nextOpening, [...path, tai]);
+            } else if (ending < room.min && !next.has(ending)) {
+              next.set(ending, [...path, tai]);
+            }
+          }
+        }
+        states = next;
+        if (!states.size) {
+          return { error: finalRound
+            ? `終局最大可承受損失不足，無法讓餘額低於「${room.name}」下限 ${money(room.min)}。`
+            : `第 ${index + 1} 局後會提前破產，或升降場後沒有合法的下一局餘額。`
+          };
+        }
+      }
+      // 房间破产不等于清零：优先选择刚好低于最终房间下限的落点。
+      const endings = [...states.keys()].sort((a, b) => b - a);
+      const pool = endings.slice(0, Math.min(8, endings.length));
+      const selected = pool[Math.floor(rng() * pool.length)];
+      return { tais: states.get(selected), ending: selected };
+    }
+
+    function buildRounds(s, roomsByRound, style, schedule, methods, tais) {
+      let balance = s.initial, winCount = 0, lossCount = 0;
+      return schedule.map((result, index) => {
+        const room = roomsByRound[index];
+        const nextRoom = roomsByRound[index + 1];
+        const method = methods[index], tai = tais[index], opening = balance;
+        const buyIn = room.max === -1 ? opening : Math.min(opening, room.max);
+        const score = room.base + room.tai * tai;
+        const multiplier = result === "贏"
+          ? (method === "自摸" ? s.tsumoWinMulti : s.ronWinMulti)
+          : (method === "自摸" ? s.tsumoLossMulti : s.discardLossMulti);
+        const theoretical = (result === "贏" ? 1 : -1) * score * multiplier;
+        const actual = theoretical < 0 ? Math.max(-buyIn, theoretical) : theoretical;
+        const ending = Math.max(0, opening + actual);
+        let nextOpening = ending;
+        let transition = "留在本場";
+        if (nextRoom) {
+          const currentRank = state.rooms.indexOf(room);
+          const nextRank = state.rooms.indexOf(nextRoom);
+          if (nextRank > currentRank) {
+            nextOpening = nextRoom.max;
+            transition = `升場，補至 ${money(nextOpening)}`;
+          } else if (nextRank < currentRank) {
+            nextOpening = nextRoom.max === -1 ? ending : Math.min(ending, nextRoom.max);
+            transition = `降場，帶入 ${money(nextOpening)}`;
+          }
+        }
+        balance = nextOpening;
+        result === "贏" ? winCount++ : lossCount++;
+        const methodText = result === "贏"
+          ? (method === "自摸" ? "玩家自摸" : "玩家點炮胡")
+          : (method === "自摸" ? "對手自摸" : "玩家點炮");
+        return {
+          index: index + 1, room: room.name, opening, buyIn, result, method, methodText, tai, score,
+          multiplier, theoretical, actual, ending, nextOpening, transition,
+          canReenter: nextRoom ? nextOpening >= nextRoom.min : ending >= room.min,
+          nextRoom: nextRoom?.name || "结束",
+          bankrupt: ending < room.min,
+          winCount, lossCount
+        };
+      });
+    }
+
+    function sequenceConstraintReason(rounds, minWins, maxWins, s) {
+      const examples = [];
+      for (let wins = minWins; wins <= maxWins && examples.length < 3; wins++) {
+        const losses = rounds - wins;
+        const needWinStreak = wins === 0 ? 0 : Math.ceil(wins / (losses + 1));
+        const needLossStreak = losses === 0 ? 0 : Math.ceil(losses / (wins + 1));
+        const conflicts = [];
+        if (s.maxWinStreak != null && needWinStreak > s.maxWinStreak) {
+          conflicts.push(`最大連勝至少要 ${needWinStreak}（目前 ${s.maxWinStreak}）`);
+        }
+        if (s.maxLossStreak != null && needLossStreak > s.maxLossStreak) {
+          conflicts.push(`最大連敗至少要 ${needLossStreak}（目前 ${s.maxLossStreak}）`);
+        }
+        if (conflicts.length) examples.push(`${wins}勝${losses}負：${conflicts.join("、")}`);
+      }
+      return `${rounds} 局在 ${minWins}～${maxWins} 勝的範圍內沒有合法順序。${examples.join("；")}。建議清空連勝/連敗限制，或提高提示中的最小值。`;
+    }
+
+    function intermediatePressure(rounds) {
+      let maximum = 0, total = 0;
+      rounds.slice(0, -1).forEach((round, index) => {
+        const leavesRoomLater = rounds.slice(index + 1).some(nextRound => nextRound.room !== round.room);
+        if (!leavesRoomLater || round.actual >= 0) return;
+        const ratio = Math.abs(round.actual) / Math.max(1, round.opening);
+        maximum = Math.max(maximum, ratio);
+        total += ratio;
+      });
+      return maximum * 10 + total;
+    }
+
+    function taiRepetitionPenalty(rounds) {
+      const winningTais = rounds.filter(round => round.result === "贏").map(round => round.tai);
+      if (winningTais.length < 2) return 0;
+      const counts = new Map();
+      winningTais.forEach(tai => counts.set(tai, (counts.get(tai) || 0) + 1));
+      const dominantCount = Math.max(...counts.values());
+      const adjacentRepeats = winningTais.slice(1).filter((tai, index) => tai === winningTais[index]).length;
+      return dominantCount / winningTais.length + adjacentRepeats / winningTais.length;
+    }
+
+    function generateScripts() {
+      readForm();
+      const s = state.settings;
+      const room = state.rooms.find(r => r.name === s.room);
+      const routePreview = parseRoomRoute(s);
+      const errors = validate(s, room, routePreview);
+      if (errors.length) return showError(errors.join("；"));
+
+      const rng = mulberry32((s.seed + Date.now()) >>> 0);
+      const styles = ["前甜後壓", "均勻波動", "三段起伏"];
+      const usedScripts = new Set();
+      const variants = [];
+      const reasons = new Set();
+      const effectiveMinRounds = s.minRounds ?? 1;
+      const effectiveMaxRounds = s.maxRounds ?? 100;
+      const roundChoices = routePreview.fixed
+        ? [routePreview.rooms.length]
+        : Array.from({ length: effectiveMaxRounds - effectiveMinRounds + 1 }, (_, i) => effectiveMinRounds + i);
+      let attempts = 0;
+
+      while (variants.length < 24 && attempts < 900) {
+        const candidateRounds = roundChoices[attempts % roundChoices.length];
+        attempts++;
+        const minWins = s.minWins ?? 0;
+        const maxWins = Math.min(s.maxWins ?? candidateRounds, candidateRounds);
+        if (minWins > candidateRounds) {
+          reasons.add(`${candidateRounds} 局不可能包含至少 ${minWins} 場勝局；請降低最少勝局或增加局數。`);
+          continue;
+        }
+        const possibleWins = [];
+        for (let wins = minWins; wins <= maxWins; wins++) {
+          const losses = candidateRounds - wins;
+          if (s.maxWinStreak != null && wins > s.maxWinStreak * (losses + 1)) continue;
+          if (s.maxLossStreak != null && losses > s.maxLossStreak * (wins + 1)) continue;
+          possibleWins.push(wins);
+        }
+        if (!possibleWins.length) {
+          reasons.add(sequenceConstraintReason(candidateRounds, minWins, maxWins, s));
+          continue;
+        }
+        const wins = possibleWins[Math.floor(rng() * possibleWins.length)];
+        const plan = { ...s, rounds: candidateRounds, wins };
+        const style = styles[variants.length % styles.length];
+        const route = parseRoomRoute(plan, candidateRounds);
+        if (route.error) { reasons.add(route.error); break; }
+        const schedule = createSchedule(plan, style, rng, new Set());
+        if (!schedule) {
+          reasons.add("連勝/連負限制與勝負局數互相衝突。");
+          continue;
+        }
+        const methods = schedule.map(() => rng() < .42 ? "自摸" : "點炮");
+        const allocation = assignTais(plan, route.rooms, schedule, methods, style, rng);
+        if (allocation.error) { reasons.add(allocation.error); continue; }
+        const scriptKey = schedule.map((result, i) => `${result}-${methods[i]}-${allocation.tais[i]}`).join("|");
+        if (usedScripts.has(scriptKey)) continue;
+        usedScripts.add(scriptKey);
+        const rounds = buildRounds(plan, route.rooms, style, schedule, methods, allocation.tais);
+        variants.push({
+          id: variants.length + 1, style,
+          targetRounds: `${s.minRounds ?? "不限"}～${s.maxRounds ?? "不限"}`,
+          targetWins: `${s.minWins ?? "不限"}～${s.maxWins ?? "不限"}`,
+          targetThreshold: route.rooms.at(-1).min,
+          rounds
+        });
+      }
+
+      if (variants.length < 3) {
+        const detail = [...reasons].slice(0, 4).join("；") ||
+          "可行的勝負、胡法與台數組合不足 3 套，請放寬台數、局數或連勝/連敗範圍。";
+        return showError(`只能找到 ${variants.length} 套，未達每次 3 套的要求。${detail}`);
+      }
+      variants.sort((a, b) =>
+        intermediatePressure(a.rounds) - intermediatePressure(b.rounds) ||
+        taiRepetitionPenalty(a.rounds) - taiRepetitionPenalty(b.rounds) ||
+        (a.targetThreshold - a.rounds.at(-1).ending) - (b.targetThreshold - b.rounds.at(-1).ending)
+      );
+      generated = variants.slice(0, 3).map((variant, index) => ({ ...variant, id: index + 1 }));
+      renderResults();
+      const usedRounds = [...new Set(generated.map(v => v.rounds.length))].join("、");
+      setStatus("ok", "已生成 3 套破產劇本", `實際局數 ${usedRounds}；中途帶入均達房間下限，只在最後房間破產，且優先保留接近下限的餘額。`);
+      saveLocal();
+    }
+
+    function setStatus(type, title, detail) {
+      const el = document.getElementById("status");
+      el.className = `panel status ${type}`;
+      el.innerHTML = `<div><strong>${escapeHtml(title)}</strong><span>${escapeHtml(detail)}</span></div><span class="status-chip">${type === "ok" ? "驗算通過" : "需要調整"}</span>`;
+    }
+    function showError(message) {
+      generated = [];
+      setStatus("error", "無法生成", message);
+      document.getElementById("results").innerHTML = `
+        <div class="panel empty"><div><div class="empty-tile">止</div><h2>條件互相衝突</h2><p>${escapeHtml(message)}</p></div></div>`;
+    }
+
+    function chartSvg(rounds) {
+      const values = [rounds[0].opening, ...rounds.map(r => r.ending)];
+      const max = Math.max(...values, 1), width = 250, height = 70, pad = 6;
+      const points = values.map((v, i) => {
+        const x = pad + i * (width - pad * 2) / Math.max(1, values.length - 1);
+        const y = pad + (max - v) * (height - pad * 2) / max;
+        return [x, y];
+      });
+      return `<svg class="chart" viewBox="0 0 ${width} ${height}" aria-label="餘額走勢">
+        <line class="grid" x1="${pad}" y1="${height - pad}" x2="${width - pad}" y2="${height - pad}"></line>
+        <polyline class="line" points="${points.map(p => p.join(",")).join(" ")}"></polyline>
+        ${points.map((p, i) => `<circle class="dot ${i === points.length - 1 ? "last" : ""}" cx="${p[0]}" cy="${p[1]}" r="${i === points.length - 1 ? 4 : 2.5}"></circle>`).join("")}
+      </svg>`;
+    }
+
+    function renderResults() {
+      document.getElementById("results").innerHTML = generated.map(variant => {
+        const rounds = variant.rounds;
+        const wins = rounds.filter(r => r.result === "贏").length;
+        const maxBalance = Math.max(rounds[0].opening, ...rounds.map(r => r.ending));
+        const totalTais = rounds.reduce((sum, r) => sum + r.tai, 0);
+        return `<article class="panel variant">
+          <div class="variant-head">
+            <div>
+              <div class="variant-title"><h3>方案 ${variant.id}</h3><span>${variant.style}</span></div>
+              <div class="metrics">
+                <span class="metric">期望 <b>${variant.targetRounds}</b> / 實際 <b>${rounds.length}</b> 局</span>
+                <span class="metric"><b>${wins}</b> 勝 / <b>${rounds.length - wins}</b> 負</span>
+                <span class="metric">最高餘額 <b>${money(maxBalance)}</b></span>
+                <span class="metric">總台數 <b>${totalTais}</b></span>
+                <span class="metric">終局房下限 <b>${money(variant.targetThreshold)}</b></span>
+                <span class="metric">終局 <b>${money(rounds.at(-1).ending)}</b></span>
+              </div>
+            </div>
+            ${chartSvg(rounds)}
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr>
+                <th>局</th><th>房间</th><th>開局餘額</th><th>本局带入</th><th>結果</th><th>胡法/輸法</th><th>台數</th>
+                <th>單局分</th><th>倍率</th><th>實際變動</th><th>結算後</th><th>下局房间</th><th>場次轉換</th>
+              </tr></thead>
+              <tbody>${rounds.map(r => `<tr>
+                <td>${r.index}</td>
+                <td>${escapeHtml(r.room)}</td>
+                <td class="money">${money(r.opening)}</td>
+                <td class="money">${money(r.buyIn)}</td>
+                <td class="${r.result === "贏" ? "result-win" : "result-loss"}">${r.result}</td>
+                <td>${r.methodText}</td>
+                <td><span class="tai-badge">${r.tai}</span></td>
+                <td class="money">${money(r.score)}</td>
+                <td>×${r.multiplier}</td>
+                <td class="money ${r.actual < 0 ? "danger-money" : "result-win"}">${r.actual > 0 ? "+" : ""}${money(r.actual)}</td>
+                <td class="money ${r.ending === 0 ? "danger-money" : ""}">${money(r.ending)}</td>
+                <td>${escapeHtml(r.nextRoom)}</td>
+                <td>${escapeHtml(r.nextRoom === "结束" ? (r.bankrupt ? "房間破產" : "未破產") : r.transition)}</td>
+              </tr>`).join("")}</tbody>
+            </table>
+          </div>
+        </article>`;
+      }).join("");
+    }
+
+    function exportConfig() {
+      readForm();
+      download("台灣麻將_劇本生成設定.json", JSON.stringify(state, null, 2), "application/json");
+      toast("設定已匯出");
+    }
+    function exportJson() {
+      if (!generated.length) return toast("請先生成劇本");
+      download("台灣麻將_生成劇本.json", JSON.stringify({ config: state, variants: generated }, null, 2), "application/json");
+      toast("劇本 JSON 已匯出");
+    }
+    function exportCsv() {
+      if (!generated.length) return toast("請先生成劇本");
+      const rows = [["方案","節奏","局數","房間","開局餘額","本局带入","結果","胡法/輸法","台數","單局分","倍率","理論變動","實際變動","結算後餘額","下局房间","下局開局餘額","場次轉換","是否房間破產"]];
+      generated.forEach(v => v.rounds.forEach(r => rows.push([
+        `方案${v.id}`, v.style, r.index, r.room, r.opening, r.buyIn, r.result, r.methodText, r.tai,
+        r.score, r.multiplier, r.theoretical, r.actual, r.ending, r.nextRoom,
+        r.nextRoom === "结束" ? "" : r.nextOpening, r.transition, r.bankrupt ? "是" : "否"
+      ])));
+      const csv = rows.map(row => row.map(value => `"${String(value).replaceAll('"', '""')}"`).join(",")).join("\n");
+      download("台灣麻將_生成劇本.csv", csv, "text/csv;charset=utf-8");
+      toast("劇本 CSV 已匯出");
+    }
+
+    document.querySelectorAll("[data-setting]").forEach(el => el.addEventListener("change", () => { readForm(); }));
+    document.getElementById("generate").addEventListener("click", generateScripts);
+    document.getElementById("saveConfig").addEventListener("click", exportConfig);
+    document.getElementById("exportJson").addEventListener("click", exportJson);
+    document.getElementById("exportCsv").addEventListener("click", exportCsv);
+    document.getElementById("loadConfig").addEventListener("click", () => document.getElementById("fileInput").click());
+    document.getElementById("fileInput").addEventListener("change", async event => {
+      const file = event.target.files[0];
+      if (!file) return;
+      try {
+        const imported = JSON.parse(await file.text());
+        if (!imported.settings || !Array.isArray(imported.rooms)) throw new Error("格式不符");
+        state = imported;
+        saveLocal();
+        renderForm();
+        generated = [];
+        toast("設定已匯入");
+      } catch { toast("匯入失敗：請選擇工具匯出的設定檔"); }
+      event.target.value = "";
+    });
+    document.getElementById("resetAll").addEventListener("click", () => {
+      if (!confirm("確定恢復預設房間與生成條件？")) return;
+      state = clone(DEFAULTS);
+      generated = [];
+      saveLocal();
+      renderForm();
+      setStatus("", "等待生成", "已恢復預設條件。");
+      toast("已恢復預設");
+    });
+    document.getElementById("addRoom").addEventListener("click", () => {
+      state.rooms.push({ name: `自訂館${state.rooms.length + 1}`, min: 100, max: 10000, base: 100, tai: 50 });
+      renderRoomSelect(); renderRooms(); saveLocal();
+    });
+    document.getElementById("roomRows").addEventListener("change", event => {
+      const input = event.target.closest("[data-key]");
+      if (!input) return;
+      const index = Number(input.closest("tr").dataset.roomIndex);
+      const oldName = state.rooms[index].name;
+      const key = input.dataset.key;
+      state.rooms[index][key] = key === "name" ? input.value.trim() || `房間${index + 1}` : n(input.value);
+      if (key === "name" && state.settings.room === oldName) state.settings.room = state.rooms[index].name;
+      renderRoomSelect(); renderRooms(); saveLocal();
+    });
+    document.getElementById("roomRows").addEventListener("click", event => {
+      if (!event.target.classList.contains("delete-room")) return;
+      const index = Number(event.target.closest("tr").dataset.roomIndex);
+      const removed = state.rooms.splice(index, 1)[0];
+      if (state.settings.room === removed.name) state.settings.room = state.rooms[0].name;
+      renderRoomSelect(); renderRooms(); saveLocal();
+    });
+
+    renderForm();
+    generateScripts();
+  </script>
+</body>
+</html>
