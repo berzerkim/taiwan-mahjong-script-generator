@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>爆胡區做牌劇本生成器</title>
+  <title>爆胡区剧本生成器</title>
   <style>
     :root {
       --ink: #18352f;
@@ -309,7 +309,7 @@
       <div class="brand-mark" aria-hidden="true">台</div>
       <div>
         <p class="eyebrow">Taiwan Mahjong · Script Lab</p>
-        <h1>爆胡區做牌劇本生成器</h1>
+        <h1>爆胡区剧本生成器</h1>
         <p class="subtitle">在本機生成、驗算與匯出台灣麻將 1v3 機器人數值劇本</p>
       </div>
       <div class="mast-actions">
@@ -344,14 +344,14 @@
         </div>
 
         <div class="form-section">
-          <p class="section-label">破產局數與勝局</p>
+          <p class="section-label">劇本局數與勝局</p>
           <div class="fields">
             <div class="field">
-              <label for="minRounds">最少破產局數</label>
+              <label for="minRounds">最少劇本局數</label>
               <input id="minRounds" data-setting="minRounds" type="number" min="1" max="100" placeholder="留空＝不限" />
             </div>
             <div class="field">
-              <label for="maxRounds">最多破產局數</label>
+              <label for="maxRounds">最多劇本局數</label>
               <input id="maxRounds" data-setting="maxRounds" type="number" min="1" max="100" placeholder="留空＝不限" />
             </div>
             <div class="field">
@@ -369,15 +369,50 @@
           <p class="section-label">玩家動線</p>
           <div class="fields">
             <div class="field wide">
-              <label for="room">未填動線時使用房間</label>
+              <label for="routeMode">動線模式</label>
+              <select id="routeMode" data-setting="routeMode">
+                <option value="fixed">固定房間</option>
+                <option value="specified">指定動線</option>
+                <option value="random">隨機動線</option>
+              </select>
+            </div>
+            <div class="field wide" data-route-field="fixed">
+              <label for="room">固定房間</label>
               <select id="room" data-setting="room"></select>
             </div>
+            <div class="field wide" data-route-field="specified">
+              <label for="roomRoute">指定動線</label>
+              <textarea id="roomRoute" data-setting="roomRoute" placeholder="例如：新手館*10,初級館*10,新手館*10"></textarea>
+              <p class="field-help">指定局數可少於劇本局數，剩餘局數會隨機補房。升場補至房間上限；降場取目前餘額與房間上限的較小值。</p>
+            </div>
+            <p class="field-help wide" data-route-field="random">每局會在玩家可進入的房間中隨機選擇；第一局也會隨機選房。</p>
+          </div>
+        </div>
+
+        <div class="form-section">
+          <p class="section-label">玩家水位</p>
+          <div class="fields">
             <div class="field wide">
-              <label for="roomRoute">逐局房間路線</label>
-              <textarea id="roomRoute" data-setting="roomRoute" placeholder="留空表示全程使用所选房间"></textarea>
-              <p class="field-help">例如：新手館*2,初級館*2,新手館*4。升場補至新房上限；其他換房最多帶入目前餘額與新房上限的較小值。每次帶入須達房間下限，只在路線最後一局破產。</p>
+              <label for="waterMode">水位模式</label>
+              <select id="waterMode" data-setting="waterMode">
+                <option value="rtp">RTP 水位</option>
+                <option value="fixed">固定淨輸贏水位</option>
+              </select>
+            </div>
+            <div class="field" data-water-field="rtp">
+              <label for="rtpTarget">目標 RTP（%）</label>
+              <input id="rtpTarget" data-setting="rtpTarget" type="number" min="0" step="0.1" />
+            </div>
+            <div class="field" data-water-field="fixed">
+              <label for="fixedWater">目標淨輸贏</label>
+              <input id="fixedWater" data-setting="fixedWater" type="number" step="1" />
+            </div>
+            <div class="field">
+              <label for="drawRate">平局概率（%）</label>
+              <input id="drawRate" data-setting="drawRate" type="number" min="0" max="100" step="0.1" />
             </div>
           </div>
+          <p class="field-help">RTP＝累計實際贏得金額 ÷ 累計實際輸掉金額。偏離目標越遠，反向調控概率越高，最高 95%；平局不計台數、胡法及服務費。</p>
         </div>
 
         <div class="form-section">
@@ -414,8 +449,12 @@
               <label for="maxLossStreak">最大連負</label>
               <input id="maxLossStreak" data-setting="maxLossStreak" type="number" min="1" placeholder="留空＝不限" />
             </div>
+            <div class="field">
+              <label for="scriptCount">生成劇本數</label>
+              <input id="scriptCount" data-setting="scriptCount" type="number" min="1" max="20" />
+            </div>
           </div>
-          <p class="field-help">所有生成條件都可留空，留空表示不限制。工具固定生成 3 套不同劇本。</p>
+          <p class="field-help">限制欄位留空表示不限。平局會打斷連勝與連敗。每次可生成 1～20 套劇本。</p>
         </div>
 
         <div class="form-section">
@@ -441,7 +480,7 @@
         </div>
 
         <div class="form-section">
-          <button class="generate" id="generate">生成 3 套破產劇本</button>
+          <button class="generate" id="generate">生成劇本</button>
         </div>
       </aside>
 
@@ -471,7 +510,7 @@
                   <th>上限</th>
                   <th>底</th>
                   <th>台價</th>
-                  <th>3台分數</th>
+                  <th>服務費</th>
                   <th></th>
                 </tr>
               </thead>
@@ -485,7 +524,7 @@
             <div>
               <div class="empty-tile">發</div>
               <h2>尚未生成牌譜</h2>
-              <p>工具會在條件範圍內尋找三套不同劇本，並驗證玩家只在最後一局跌破當前房間下限。</p>
+              <p>工具會依玩家水位、動線與節奏條件生成不同劇本。</p>
             </div>
           </div>
         </section>
@@ -498,24 +537,25 @@
   <script>
     const DEFAULTS = {
       settings: {
-        initial: 2000, room: "新手館", roomRoute: "",
-        minRounds: 7, maxRounds: 10, minWins: 2, maxWins: 4,
+        initial: 2000, room: "新手館", routeMode: "fixed", roomRoute: "",
+        minRounds: 20, maxRounds: 30, minWins: null, maxWins: null,
         winTaiMin: 1, winTaiMax: 3,
         lossTaiMin: 3, lossTaiMax: 8, maxWinStreak: 4, maxLossStreak: 2,
-        seed: 20261217,
+        seed: 20261217, scriptCount: 3,
+        waterMode: "rtp", rtpTarget: 100, fixedWater: 0, drawRate: 10,
         ronWinMulti: 1, tsumoWinMulti: 3, discardLossMulti: 1, tsumoLossMulti: 1
       },
       rooms: [
-        { name: "新手館", min: 2000, max: 10000, base: 100, tai: 100 },
-        { name: "初級館", min: 5000, max: 50000, base: 250, tai: 250 },
-        { name: "中級館", min: 25000, max: 250000, base: 1250, tai: 1250 },
-        { name: "高級館", min: 50000, max: 500000, base: 2500, tai: 2500 },
-        { name: "大師館", min: 100000, max: 1000000, base: 5000, tai: 5000 },
-        { name: "精英館", min: 500000, max: -1, base: 25000, tai: 25000 }
+        { name: "新手館", min: 2000, max: 10000, base: 100, tai: 100, fee: 5 },
+        { name: "初級館", min: 5000, max: 50000, base: 250, tai: 250, fee: 5 },
+        { name: "中級館", min: 25000, max: 250000, base: 1250, tai: 1250, fee: 5 },
+        { name: "高級館", min: 50000, max: 500000, base: 2500, tai: 2500, fee: 5 },
+        { name: "大師館", min: 100000, max: 1000000, base: 5000, tai: 5000, fee: 5 },
+        { name: "精英館", min: 500000, max: -1, base: 25000, tai: 25000, fee: 5 }
       ]
     };
 
-    const STORAGE_KEY = "mahjong-script-lab-room-bankruptcy-v1";
+    const STORAGE_KEY = "mahjong-script-lab-water-control-v2";
     let state = loadLocal();
     let generated = [];
 
@@ -525,9 +565,7 @@
         const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
         if (!saved?.settings || !saved?.rooms) return clone(DEFAULTS);
         const settings = { ...clone(DEFAULTS.settings), ...saved.settings };
-        if (saved.settings.minWins === undefined) settings.minWins = Math.max(0, Math.min(settings.wins ?? 2, settings.maxRounds));
-        if (saved.settings.maxWins === undefined) settings.maxWins = Math.max(settings.minWins, Math.min(settings.wins ?? 4, settings.maxRounds));
-        return { settings, rooms: saved.rooms };
+        return { settings, rooms: saved.rooms.map(room => ({ ...room, fee: room.fee ?? 5 })) };
       } catch { return clone(DEFAULTS); }
     }
     function saveLocal() { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
@@ -574,6 +612,7 @@
       });
       renderRoomSelect();
       renderRooms();
+      updateConditionalFields();
     }
 
     function readForm() {
@@ -604,24 +643,37 @@
           <td><input class="room-input" data-key="max" type="number" min="-1" value="${room.max}"></td>
           <td><input class="room-input" data-key="base" type="number" min="0" value="${room.base}"></td>
           <td><input class="room-input" data-key="tai" type="number" min="1" value="${room.tai}"></td>
-          <td class="money">${money(room.base + room.tai * 3)}</td>
+          <td><input class="room-input" data-key="fee" type="number" min="1" max="100" step="0.1" value="${room.fee}">%</td>
           <td><button class="btn danger delete-room" ${state.rooms.length === 1 ? "disabled" : ""}>刪除</button></td>
         </tr>
       `).join("");
     }
 
+    function updateConditionalFields() {
+      const routeMode = state.settings.routeMode || "fixed";
+      document.querySelectorAll("[data-route-field]").forEach(el => {
+        el.hidden = el.dataset.routeField !== routeMode;
+      });
+      const waterMode = state.settings.waterMode || "rtp";
+      document.querySelectorAll("[data-water-field]").forEach(el => {
+        el.hidden = el.dataset.waterField !== waterMode;
+      });
+      const count = state.settings.scriptCount ?? 3;
+      document.getElementById("generate").textContent = `生成 ${count} 套劇本`;
+    }
+
     function validate(s, room, routeInfo) {
       const errors = [];
-      if (!room) errors.push("請選擇有效房間");
+      if (s.routeMode === "fixed" && !room) errors.push("請選擇有效的固定房間");
       if (s.initial < 0) errors.push("初始貨幣不能為負");
       if (s.minRounds != null && (s.minRounds < 1 || s.minRounds > 100)) {
-        errors.push("最少破產局數填寫時必須為 1～100；留空表示不限制");
+        errors.push("最少劇本局數填寫時必須為 1～100；留空表示不限制");
       }
       if (s.maxRounds != null && (s.maxRounds < 1 || s.maxRounds > 100)) {
-        errors.push("最多破產局數填寫時必須為 1～100；留空表示不限制");
+        errors.push("最多劇本局數填寫時必須為 1～100；留空表示不限制");
       }
       if (s.minRounds != null && s.maxRounds != null && s.maxRounds < s.minRounds) {
-        errors.push("破產局數必須滿足：1 ≤ 最少局數 ≤ 最多局數 ≤ 100");
+        errors.push("劇本局數必須滿足：1 ≤ 最少局數 ≤ 最多局數 ≤ 100");
       }
       if (s.minWins != null && s.minWins < 0) errors.push("最少勝局不能小於 0；留空表示不限制");
       if (s.maxWins != null && s.maxWins < 0) errors.push("最多勝局不能小於 0；留空表示不限制");
@@ -636,26 +688,22 @@
       if (s.lossTaiMin != null && s.lossTaiMax != null && s.lossTaiMax < s.lossTaiMin) errors.push("負局最大台不能小於最小台");
       if (s.maxWinStreak != null && s.maxWinStreak < 1) errors.push("最大連勝填寫時至少為 1；留空表示不限制");
       if (s.maxLossStreak != null && s.maxLossStreak < 1) errors.push("最大連敗填寫時至少為 1；留空表示不限制");
-      if (room && (room.base < 0 || room.tai <= 0 || room.min < 0)) errors.push("房間底、台價或下限無效");
+      if (!["fixed", "specified", "random"].includes(s.routeMode)) errors.push("請選擇有效的動線模式");
+      if (!["rtp", "fixed"].includes(s.waterMode)) errors.push("請選擇有效的水位模式");
+      if (s.waterMode === "rtp" && (s.rtpTarget == null || s.rtpTarget < 0)) errors.push("RTP 水位必須是大於等於 0 的百分比");
+      if (s.waterMode === "fixed" && s.fixedWater == null) errors.push("固定淨輸贏水位不能留空");
+      if (s.drawRate == null || s.drawRate < 0 || s.drawRate > 100) errors.push("平局概率必須為 0～100%");
+      if (s.scriptCount == null || !Number.isInteger(s.scriptCount) || s.scriptCount < 1 || s.scriptCount > 20) {
+        errors.push("生成劇本數必須為 1～20 的整數");
+      }
       state.rooms.forEach(item => {
+        if (item.base < 0 || item.tai <= 0 || item.min < 0) errors.push(`「${item.name}」的底、台價或下限無效`);
         if (item.max !== -1 && item.max < item.min) errors.push(`「${item.name}」上限不能小於下限`);
+        if (item.fee < 1 || item.fee > 100) errors.push(`「${item.name}」服務費必須為 1%～100%`);
       });
       if (routeInfo?.error) errors.push(routeInfo.error);
-      if (routeInfo?.rooms?.length && (
-        (s.minRounds != null && routeInfo.rooms.length < s.minRounds) ||
-        (s.maxRounds != null && routeInfo.rooms.length > s.maxRounds)
-      )) {
-        errors.push(`玩家動線共 ${routeInfo.rooms.length} 局，不在期望的 ${s.minRounds ?? "不限"}～${s.maxRounds ?? "不限"} 局內`);
-      }
-      if (routeInfo?.rooms?.length) {
-        for (let i = 1; i < routeInfo.rooms.length; i++) {
-          const previousRank = state.rooms.indexOf(routeInfo.rooms[i - 1]);
-          const currentRank = state.rooms.indexOf(routeInfo.rooms[i]);
-          if (currentRank > previousRank && routeInfo.rooms[i].max === -1) {
-            errors.push(`第 ${i + 1} 局升入「${routeInfo.rooms[i].name}」，但該房上限為 -1，無法重置餘額`);
-            break;
-          }
-        }
+      if (s.routeMode === "specified" && routeInfo?.rooms?.length && s.maxRounds != null && routeInfo.rooms.length > s.maxRounds) {
+        errors.push(`指定動線已有 ${routeInfo.rooms.length} 局，超過最多劇本局數 ${s.maxRounds}`);
       }
       return errors;
     }
@@ -897,86 +945,276 @@
       return dominantCount / winningTais.length + adjacentRepeats / winningTais.length;
     }
 
+    function parseSpecifiedRoute(s) {
+      if (s.routeMode !== "specified") return { rooms: [] };
+      const raw = String(s.roomRoute || "").trim();
+      if (!raw) return { error: "指定動線模式下，請至少填寫一段房間動線" };
+      const rooms = [];
+      const tokens = raw.split(/[,，;；\n]+/).map(value => value.trim()).filter(Boolean);
+      for (const original of tokens) {
+        const token = original.replaceAll("馆", "館").replaceAll("级", "級").replaceAll("师", "師");
+        let matched = false;
+        for (const room of [...state.rooms].sort((a, b) => b.name.length - a.name.length)) {
+          const escaped = room.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+          const match = token.match(new RegExp(`^${escaped}(?:\\s*[xX×*]?\\s*(\\d+))?$`));
+          if (!match) continue;
+          const count = Number(match[1] || 1);
+          if (!Number.isInteger(count) || count < 1 || count > 100) {
+            return { error: `「${original}」的局數必須為 1～100` };
+          }
+          for (let i = 0; i < count; i++) rooms.push(room);
+          matched = true;
+          break;
+        }
+        if (!matched) return { error: `無法識別動線「${original}」，請使用房間名加局數，例如：新手館10` };
+      }
+      return { rooms };
+    }
+
+    function createRoute(s, rounds, rng, specified) {
+      if (s.routeMode === "fixed") {
+        const room = state.rooms.find(item => item.name === s.room);
+        return room ? { rooms: Array(rounds).fill(room) } : { error: "固定房間不存在" };
+      }
+      const rooms = s.routeMode === "specified" ? [...specified.rooms] : [];
+      if (rooms.length > rounds) return { error: `指定動線共 ${rooms.length} 局，超過本次 ${rounds} 局劇本` };
+      while (rooms.length < rounds) {
+        const previous = rooms.at(-1);
+        let choices = state.rooms.filter(room => {
+          if (!previous) return s.initial >= room.min;
+          const previousRank = state.rooms.indexOf(previous);
+          const rank = state.rooms.indexOf(room);
+          return !(rank > previousRank && room.max === -1);
+        });
+        if (!choices.length) return { error: "目前餘額與房間配置下，沒有可用的隨機房間" };
+        if (previous && choices.length > 1 && rng() < .65) {
+          const changed = choices.filter(room => room !== previous);
+          if (changed.length) choices = changed;
+        }
+        rooms.push(choices[Math.floor(rng() * choices.length)]);
+      }
+      return { rooms };
+    }
+
+    function clamp(value, min, max) { return Math.max(min, Math.min(max, value)); }
+
+    function waterProbabilities(s, totals, room) {
+      let deviation = 0;
+      if (s.waterMode === "rtp") {
+        const target = s.rtpTarget / 100;
+        const current = totals.lost > 0 ? totals.won / totals.lost : totals.won > 0 ? Infinity : target;
+        deviation = Number.isFinite(current) ? (current - target) / Math.max(.01, target || 1) : 1;
+      } else {
+        const target = s.fixedWater;
+        const scale = Math.max(1, Math.abs(target), s.initial * .25, room.base + room.tai * 3);
+        deviation = (totals.net - target) / scale;
+      }
+      const loss = clamp(.5 + .45 * deviation, .05, .95);
+      const draw = s.drawRate / 100;
+      return { "贏": (1 - draw) * (1 - loss), "輸": (1 - draw) * loss, "平": draw };
+    }
+
+    function transitionAfter(room, nextRoom, ending) {
+      if (!nextRoom || nextRoom === room) {
+        return { valid: !nextRoom || ending >= room.min, opening: ending, text: nextRoom ? "留在本場" : "劇本期結束" };
+      }
+      const currentRank = state.rooms.indexOf(room);
+      const nextRank = state.rooms.indexOf(nextRoom);
+      if (nextRank > currentRank) {
+        if (nextRoom.max === -1) return { valid: false, reason: `升入「${nextRoom.name}」但該房上限為 -1，無法補至上限` };
+        return { valid: nextRoom.max >= nextRoom.min, opening: nextRoom.max, text: `升場，補至 ${money(nextRoom.max)}` };
+      }
+      const opening = nextRoom.max === -1 ? ending : Math.min(ending, nextRoom.max);
+      return { valid: opening >= nextRoom.min, opening, text: `降場，帶入 ${money(opening)}` };
+    }
+
+    function weightedResult(groups, probabilities, rng) {
+      const options = [...groups.keys()];
+      const total = options.reduce((sum, result) => sum + probabilities[result], 0);
+      if (total <= 0) return options[Math.floor(rng() * options.length)];
+      let cursor = rng() * total;
+      for (const result of options) {
+        cursor -= probabilities[result];
+        if (cursor <= 0) return result;
+      }
+      return options.at(-1);
+    }
+
+    function resultClass(result) {
+      return result === "贏" ? "result-win" : result === "輸" ? "result-loss" : "";
+    }
+
+    function createControlledRounds(s, roomsByRound, style, rng) {
+      let balance = s.initial;
+      let winCount = 0, lossCount = 0, drawCount = 0;
+      let lastResult = "", currentStreak = 0;
+      const totals = { won: 0, lost: 0, net: 0 };
+      const rounds = [];
+      const autoCap = automaticTaiCap(s, roomsByRound);
+
+      for (let index = 0; index < roomsByRound.length; index++) {
+        const room = roomsByRound[index];
+        const nextRoom = roomsByRound[index + 1];
+        const opening = balance;
+        const buyIn = room.max === -1 ? opening : Math.min(opening, room.max);
+        if (opening < room.min) {
+          return { error: `第 ${index + 1} 局進入「${room.name}」需至少 ${money(room.min)}，但只有 ${money(opening)}` };
+        }
+
+        const remainingAfter = roomsByRound.length - index - 1;
+        const minWins = s.minWins ?? 0;
+        const maxWins = Math.min(s.maxWins ?? roomsByRound.length, roomsByRound.length);
+        const groups = new Map();
+        const results = ["贏", "輸", "平"];
+        for (const result of results) {
+          if (result === "贏" && winCount >= maxWins) continue;
+          if (result !== "贏" && winCount + remainingAfter < minWins) continue;
+          if (result === "贏" && s.maxWinStreak != null && lastResult === "贏" && currentStreak >= s.maxWinStreak) continue;
+          if (result === "輸" && s.maxLossStreak != null && lastResult === "輸" && currentStreak >= s.maxLossStreak) continue;
+
+          const candidates = [];
+          if (result === "平") {
+            const transition = transitionAfter(room, nextRoom, opening);
+            if (transition.valid) candidates.push({
+              result, method: "", methodText: "他家互相點炮", tai: null, score: 0, multiplier: null,
+              gross: 0, serviceFee: 0, theoretical: 0, actual: 0, ending: opening, transition
+            });
+          } else {
+            const low = result === "贏" ? (s.winTaiMin ?? 1) : (s.lossTaiMin ?? 1);
+            const configuredHigh = result === "贏" ? s.winTaiMax : s.lossTaiMax;
+            const high = Math.max(low, Math.min(configuredHigh ?? low + 8, autoCap));
+            const taiValues = Array.from({ length: high - low + 1 }, (_, offset) => low + offset);
+            shuffle(taiValues, rng);
+            for (const method of shuffle(["自摸", "點炮"], rng)) {
+              for (const tai of taiValues) {
+                const score = room.base + room.tai * tai;
+                const multiplier = result === "贏"
+                  ? (method === "自摸" ? s.tsumoWinMulti : s.ronWinMulti)
+                  : (method === "自摸" ? s.tsumoLossMulti : s.discardLossMulti);
+                const gross = score * multiplier;
+                const serviceFee = result === "贏" ? Math.round(gross * room.fee / 100) : 0;
+                const theoretical = result === "贏" ? gross - serviceFee : -gross;
+                const actual = result === "贏" ? theoretical : -Math.min(buyIn, gross);
+                const ending = Math.max(0, opening + actual);
+                const transition = transitionAfter(room, nextRoom, ending);
+                if (!transition.valid) continue;
+                candidates.push({
+                  result, method,
+                  methodText: result === "贏"
+                    ? (method === "自摸" ? "玩家自摸" : "玩家點炮胡")
+                    : (method === "自摸" ? "對手自摸" : "玩家點炮"),
+                  tai, score, multiplier, gross, serviceFee, theoretical, actual, ending, transition
+                });
+              }
+            }
+          }
+          if (candidates.length) groups.set(result, candidates);
+        }
+        if (!groups.size) {
+          return { error: `第 ${index + 1} 局沒有合法結果；請放寬勝局、連勝連敗或台數限制，或調整動線` };
+        }
+
+        const beforeRtp = totals.lost > 0 ? totals.won / totals.lost : totals.won > 0 ? Infinity : null;
+        const probabilities = waterProbabilities(s, totals, room);
+        const result = weightedResult(groups, probabilities, rng);
+        const options = groups.get(result);
+        const choice = options[Math.floor(rng() * Math.min(options.length, 24))];
+        if (result === "贏") {
+          winCount++;
+          totals.won += choice.actual;
+        } else if (result === "輸") {
+          lossCount++;
+          totals.lost += Math.abs(choice.actual);
+        } else {
+          drawCount++;
+        }
+        totals.net = totals.won - totals.lost;
+        currentStreak = result === "平" ? 0 : result === lastResult ? currentStreak + 1 : 1;
+        lastResult = result === "平" ? "" : result;
+        const afterRtp = totals.lost > 0 ? totals.won / totals.lost : totals.won > 0 ? Infinity : null;
+        rounds.push({
+          index: index + 1, room: room.name, opening, buyIn,
+          ...choice,
+          nextOpening: choice.transition.opening,
+          transition: choice.transition.text,
+          nextRoom: nextRoom?.name || "劇本期結束",
+          winCount, lossCount, drawCount,
+          waterBefore: s.waterMode === "rtp" ? beforeRtp : totals.net - choice.actual,
+          waterAfter: s.waterMode === "rtp" ? afterRtp : totals.net,
+          controlWinProbability: probabilities["贏"],
+          controlLossProbability: probabilities["輸"],
+          controlDrawProbability: probabilities["平"]
+        });
+        balance = choice.transition.opening;
+      }
+      if (winCount < (s.minWins ?? 0) || winCount > (s.maxWins ?? rounds.length)) {
+        return { error: `實際勝局 ${winCount} 不在要求範圍內` };
+      }
+      return { rounds, totals };
+    }
+
     function generateScripts() {
       readForm();
       const s = state.settings;
       const room = state.rooms.find(r => r.name === s.room);
-      const routePreview = parseRoomRoute(s);
+      const routePreview = parseSpecifiedRoute(s);
       const errors = validate(s, room, routePreview);
       if (errors.length) return showError(errors.join("；"));
 
       const rng = mulberry32((s.seed + Date.now()) >>> 0);
-      const styles = ["前甜後壓", "均勻波動", "三段起伏"];
+      const styles = ["水位調控 A", "水位調控 B", "水位調控 C"];
       const usedScripts = new Set();
       const variants = [];
       const reasons = new Set();
-      const effectiveMinRounds = s.minRounds ?? 1;
+      const effectiveMinRounds = Math.max(s.minRounds ?? 1, routePreview.rooms?.length ?? 0);
       const effectiveMaxRounds = s.maxRounds ?? 100;
-      const roundChoices = routePreview.fixed
-        ? [routePreview.rooms.length]
-        : Array.from({ length: effectiveMaxRounds - effectiveMinRounds + 1 }, (_, i) => effectiveMinRounds + i);
+      if (effectiveMinRounds > effectiveMaxRounds) {
+        return showError(`指定動線已有 ${effectiveMinRounds} 局，超過最多劇本局數 ${effectiveMaxRounds}`);
+      }
+      const roundChoices = Array.from(
+        { length: effectiveMaxRounds - effectiveMinRounds + 1 },
+        (_, i) => effectiveMinRounds + i
+      );
       let attempts = 0;
 
-      while (variants.length < 24 && attempts < 900) {
-        const candidateRounds = roundChoices[attempts % roundChoices.length];
+      while (variants.length < s.scriptCount && attempts < Math.max(1200, s.scriptCount * 500)) {
+        const candidateRounds = roundChoices[Math.floor(rng() * roundChoices.length)];
         attempts++;
-        const minWins = s.minWins ?? 0;
-        const maxWins = Math.min(s.maxWins ?? candidateRounds, candidateRounds);
-        if (minWins > candidateRounds) {
-          reasons.add(`${candidateRounds} 局不可能包含至少 ${minWins} 場勝局；請降低最少勝局或增加局數。`);
+        if ((s.minWins ?? 0) > candidateRounds) {
+          reasons.add(`${candidateRounds} 局不可能包含至少 ${s.minWins} 場勝局`);
           continue;
         }
-        const possibleWins = [];
-        for (let wins = minWins; wins <= maxWins; wins++) {
-          const losses = candidateRounds - wins;
-          if (s.maxWinStreak != null && wins > s.maxWinStreak * (losses + 1)) continue;
-          if (s.maxLossStreak != null && losses > s.maxLossStreak * (wins + 1)) continue;
-          possibleWins.push(wins);
-        }
-        if (!possibleWins.length) {
-          reasons.add(sequenceConstraintReason(candidateRounds, minWins, maxWins, s));
-          continue;
-        }
-        const wins = possibleWins[Math.floor(rng() * possibleWins.length)];
-        const plan = { ...s, rounds: candidateRounds, wins };
         const style = styles[variants.length % styles.length];
-        const route = parseRoomRoute(plan, candidateRounds);
-        if (route.error) { reasons.add(route.error); break; }
-        const schedule = createSchedule(plan, style, rng, new Set());
-        if (!schedule) {
-          reasons.add("連勝/連負限制與勝負局數互相衝突。");
-          continue;
-        }
-        const methods = schedule.map(() => rng() < .42 ? "自摸" : "點炮");
-        const allocation = assignTais(plan, route.rooms, schedule, methods, style, rng);
-        if (allocation.error) { reasons.add(allocation.error); continue; }
-        const scriptKey = schedule.map((result, i) => `${result}-${methods[i]}-${allocation.tais[i]}`).join("|");
+        const route = createRoute(s, candidateRounds, rng, routePreview);
+        if (route.error) { reasons.add(route.error); continue; }
+        const created = createControlledRounds(s, route.rooms, style, rng);
+        if (created.error) { reasons.add(created.error); continue; }
+        const scriptKey = created.rounds.map(round =>
+          `${round.room}-${round.result}-${round.method}-${round.tai ?? "-"}`
+        ).join("|");
         if (usedScripts.has(scriptKey)) continue;
         usedScripts.add(scriptKey);
-        const rounds = buildRounds(plan, route.rooms, style, schedule, methods, allocation.tais);
         variants.push({
           id: variants.length + 1, style,
           targetRounds: `${s.minRounds ?? "不限"}～${s.maxRounds ?? "不限"}`,
           targetWins: `${s.minWins ?? "不限"}～${s.maxWins ?? "不限"}`,
-          targetThreshold: route.rooms.at(-1).min,
-          rounds
+          waterMode: s.waterMode,
+          waterTarget: s.waterMode === "rtp" ? `${s.rtpTarget}%` : s.fixedWater,
+          totals: created.totals,
+          rounds: created.rounds
         });
       }
 
-      if (variants.length < 3) {
+      if (variants.length < s.scriptCount) {
         const detail = [...reasons].slice(0, 4).join("；") ||
-          "可行的勝負、胡法與台數組合不足 3 套，請放寬台數、局數或連勝/連敗範圍。";
-        return showError(`只能找到 ${variants.length} 套，未達每次 3 套的要求。${detail}`);
+          "可行的結果、動線與台數組合不足，請放寬局數、勝局、連勝連敗或台數範圍。";
+        return showError(`只能找到 ${variants.length} 套，未達要求的 ${s.scriptCount} 套。${detail}`);
       }
-      variants.sort((a, b) =>
-        intermediatePressure(a.rounds) - intermediatePressure(b.rounds) ||
-        taiRepetitionPenalty(a.rounds) - taiRepetitionPenalty(b.rounds) ||
-        (a.targetThreshold - a.rounds.at(-1).ending) - (b.targetThreshold - b.rounds.at(-1).ending)
-      );
-      generated = variants.slice(0, 3).map((variant, index) => ({ ...variant, id: index + 1 }));
+      generated = variants.map((variant, index) => ({ ...variant, id: index + 1 }));
       renderResults();
       const usedRounds = [...new Set(generated.map(v => v.rounds.length))].join("、");
-      setStatus("ok", "已生成 3 套破產劇本", `實際局數 ${usedRounds}；中途帶入均達房間下限，只在最後房間破產，且優先保留接近下限的餘額。`);
+      const waterText = s.waterMode === "rtp" ? `RTP ${s.rtpTarget}%` : `淨輸贏 ${money(s.fixedWater)}`;
+      setStatus("ok", `已生成 ${generated.length} 套劇本`, `實際局數 ${usedRounds}；採用${waterText}線性調控，平局概率 ${s.drawRate}%。`);
       saveLocal();
     }
 
@@ -1011,19 +1249,25 @@
       document.getElementById("results").innerHTML = generated.map(variant => {
         const rounds = variant.rounds;
         const wins = rounds.filter(r => r.result === "贏").length;
+        const losses = rounds.filter(r => r.result === "輸").length;
+        const draws = rounds.filter(r => r.result === "平").length;
         const maxBalance = Math.max(rounds[0].opening, ...rounds.map(r => r.ending));
-        const totalTais = rounds.reduce((sum, r) => sum + r.tai, 0);
+        const totalTais = rounds.reduce((sum, r) => sum + (r.tai ?? 0), 0);
+        const actualRtp = variant.totals.lost > 0
+          ? `${(variant.totals.won / variant.totals.lost * 100).toFixed(1)}%`
+          : variant.totals.won > 0 ? "∞" : "—";
         return `<article class="panel variant">
           <div class="variant-head">
             <div>
               <div class="variant-title"><h3>方案 ${variant.id}</h3><span>${variant.style}</span></div>
               <div class="metrics">
                 <span class="metric">期望 <b>${variant.targetRounds}</b> / 實際 <b>${rounds.length}</b> 局</span>
-                <span class="metric"><b>${wins}</b> 勝 / <b>${rounds.length - wins}</b> 負</span>
+                <span class="metric"><b>${wins}</b> 勝 / <b>${losses}</b> 負 / <b>${draws}</b> 平</span>
                 <span class="metric">最高餘額 <b>${money(maxBalance)}</b></span>
                 <span class="metric">總台數 <b>${totalTais}</b></span>
-                <span class="metric">終局房下限 <b>${money(variant.targetThreshold)}</b></span>
-                <span class="metric">終局 <b>${money(rounds.at(-1).ending)}</b></span>
+                <span class="metric">實際 RTP <b>${actualRtp}</b></span>
+                <span class="metric">淨輸贏 <b>${variant.totals.net > 0 ? "+" : ""}${money(variant.totals.net)}</b></span>
+                <span class="metric">期末餘額 <b>${money(rounds.at(-1).ending)}</b></span>
               </div>
             </div>
             ${chartSvg(rounds)}
@@ -1031,23 +1275,28 @@
           <div class="table-wrap">
             <table>
               <thead><tr>
-                <th>局</th><th>房间</th><th>開局餘額</th><th>本局带入</th><th>結果</th><th>胡法/輸法</th><th>台數</th>
-                <th>單局分</th><th>倍率</th><th>實際變動</th><th>結算後</th><th>下局房间</th><th>場次轉換</th>
+                <th>局</th><th>房間</th><th>開局餘額</th><th>本局帶入</th><th>結果</th><th>胡法/輸法</th><th>台數</th>
+                <th>單局分</th><th>倍率</th><th>毛額</th><th>服務費</th><th>實際變動</th><th>水位</th><th>結算後</th><th>下局房間</th><th>場次轉換</th>
               </tr></thead>
               <tbody>${rounds.map(r => `<tr>
                 <td>${r.index}</td>
                 <td>${escapeHtml(r.room)}</td>
                 <td class="money">${money(r.opening)}</td>
                 <td class="money">${money(r.buyIn)}</td>
-                <td class="${r.result === "贏" ? "result-win" : "result-loss"}">${r.result}</td>
+                <td class="${resultClass(r.result)}">${r.result}</td>
                 <td>${r.methodText}</td>
-                <td><span class="tai-badge">${r.tai}</span></td>
-                <td class="money">${money(r.score)}</td>
-                <td>×${r.multiplier}</td>
-                <td class="money ${r.actual < 0 ? "danger-money" : "result-win"}">${r.actual > 0 ? "+" : ""}${money(r.actual)}</td>
+                <td>${r.tai == null ? "—" : `<span class="tai-badge">${r.tai}</span>`}</td>
+                <td class="money">${r.result === "平" ? "—" : money(r.score)}</td>
+                <td>${r.multiplier == null ? "—" : `×${r.multiplier}`}</td>
+                <td class="money">${r.result === "平" ? "—" : money(r.gross)}</td>
+                <td class="money">${r.result === "贏" ? money(r.serviceFee) : "—"}</td>
+                <td class="money ${r.actual < 0 ? "danger-money" : r.actual > 0 ? "result-win" : ""}">${r.actual > 0 ? "+" : ""}${money(r.actual)}</td>
+                <td>${variant.waterMode === "rtp"
+                  ? (r.waterAfter == null ? "—" : Number.isFinite(r.waterAfter) ? `${(r.waterAfter * 100).toFixed(1)}%` : "∞")
+                  : `${r.waterAfter > 0 ? "+" : ""}${money(r.waterAfter)}`}</td>
                 <td class="money ${r.ending === 0 ? "danger-money" : ""}">${money(r.ending)}</td>
                 <td>${escapeHtml(r.nextRoom)}</td>
-                <td>${escapeHtml(r.nextRoom === "结束" ? (r.bankrupt ? "房間破產" : "未破產") : r.transition)}</td>
+                <td>${escapeHtml(r.transition)}</td>
               </tr>`).join("")}</tbody>
             </table>
           </div>
@@ -1067,18 +1316,21 @@
     }
     function exportCsv() {
       if (!generated.length) return toast("請先生成劇本");
-      const rows = [["方案","節奏","局數","房間","開局餘額","本局带入","結果","胡法/輸法","台數","單局分","倍率","理論變動","實際變動","結算後餘額","下局房间","下局開局餘額","場次轉換","是否房間破產"]];
+      const rows = [["方案","節奏","局數","房間","開局餘額","本局帶入","結果","胡法/輸法","台數","單局分","倍率","毛額","服務費","實際變動","水位","結算後餘額","下局房間","下局開局餘額","場次轉換"]];
       generated.forEach(v => v.rounds.forEach(r => rows.push([
         `方案${v.id}`, v.style, r.index, r.room, r.opening, r.buyIn, r.result, r.methodText, r.tai,
-        r.score, r.multiplier, r.theoretical, r.actual, r.ending, r.nextRoom,
-        r.nextRoom === "结束" ? "" : r.nextOpening, r.transition, r.bankrupt ? "是" : "否"
+        r.score, r.multiplier, r.gross, r.serviceFee, r.actual, r.waterAfter, r.ending, r.nextRoom,
+        r.nextRoom === "劇本期結束" ? "" : r.nextOpening, r.transition
       ])));
       const csv = rows.map(row => row.map(value => `"${String(value).replaceAll('"', '""')}"`).join(",")).join("\n");
       download("台灣麻將_生成劇本.csv", csv, "text/csv;charset=utf-8");
       toast("劇本 CSV 已匯出");
     }
 
-    document.querySelectorAll("[data-setting]").forEach(el => el.addEventListener("change", () => { readForm(); }));
+    document.querySelectorAll("[data-setting]").forEach(el => el.addEventListener("change", () => {
+      readForm();
+      updateConditionalFields();
+    }));
     document.getElementById("generate").addEventListener("click", generateScripts);
     document.getElementById("saveConfig").addEventListener("click", exportConfig);
     document.getElementById("exportJson").addEventListener("click", exportJson);
@@ -1090,7 +1342,10 @@
       try {
         const imported = JSON.parse(await file.text());
         if (!imported.settings || !Array.isArray(imported.rooms)) throw new Error("格式不符");
-        state = imported;
+        state = {
+          settings: { ...clone(DEFAULTS.settings), ...imported.settings },
+          rooms: imported.rooms.map(room => ({ ...room, fee: room.fee ?? 5 }))
+        };
         saveLocal();
         renderForm();
         generated = [];
@@ -1108,7 +1363,7 @@
       toast("已恢復預設");
     });
     document.getElementById("addRoom").addEventListener("click", () => {
-      state.rooms.push({ name: `自訂館${state.rooms.length + 1}`, min: 100, max: 10000, base: 100, tai: 50 });
+      state.rooms.push({ name: `自訂館${state.rooms.length + 1}`, min: 100, max: 10000, base: 100, tai: 50, fee: 5 });
       renderRoomSelect(); renderRooms(); saveLocal();
     });
     document.getElementById("roomRows").addEventListener("change", event => {
