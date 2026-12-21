@@ -1,1250 +1,1598 @@
-# 爆胡区剧本生成器 PRD
+# 爆胡区剧本生成核心逻辑规格
 
-版本：V1.0  
-日期：2026-12-21  
-面向对象：产品经理、数值策划、客户端/前端开发、服务端开发、测试工程师  
-对应产品：爆胡区剧本生成器
+版本：V1.1
+日期：2026-12-21
+适用对象：游戏客户端、游戏服务端、数值系统、测试工程师
 
-## 1. 执行摘要
+## 1. 文档目的
 
-爆胡区剧本生成器用于在指定房间、剧本长度、胜负节奏、台数范围及玩家水位目标下，自动生成台湾麻将玩家对局剧本。系统需要输出每局所在房间、结果、胡法、台数、服务费、余额变化、水位变化、系统局触发信息，并保证所有硬性约束均通过验算。
+本文只定义游戏内“剧本生成引擎”的代码逻辑，不包含网页、表单、本地存储、导入导出或展示层实现。
 
-核心设计结论：
+游戏程序向引擎传入：
 
-- 系统不再以“让玩家破产”为目标，而是在前 X 局剧本期内调控玩家。
-- 玩家水位支持两种互斥模式：RTP 水位与固定净输赢水位。
-- 普通局保持随机性；系统局根据水位方向安排玩家赢或输。
-- 剧本最后约 20% 的局数进入终局收敛，优先让最终水位尽量接近目标。
-- 终局收敛默认不使用平局，避免出现连续无意义平局。
-- 所有局数、胜局占比、连胜、连败、连平、台数、房间准入和余额规则均属于硬约束。
-- 如果条件无法同时成立，系统不得静默降级，必须明确指出冲突原因。
+- 剧本局数与胜局约束。
+- 玩家初始货币。
+- 房间和动线。
+- 台数、倍率和服务费。
+- 连胜、连败和连平限制。
+- 水位目标和系统局概率。
+- 需要生成的剧本数量。
 
-研发应优先保证“约束正确、结算正确、结果可解释”，其次再保证随机性和生成速度。
+引擎返回：
 
-## 2. 产品目标
+- 指定数量的合法剧本。
+- 每局结果、房间、台数、胡法、结算和水位。
+- 每套剧本的最终水位及目标偏差。
+- 无解时的具体冲突原因。
 
-### 2.1 业务目标
+## 2. 引擎边界
 
-1. 数值策划只配置生成条件，不需要手工逐局修改剧本。
-2. 系统根据玩家水位生成自然的输、赢、平节奏。
-3. 系统在剧本结束时尽量达到配置的 RTP 或固定净输赢目标。
-4. 系统支持固定房间、指定动线和随机动线。
-5. 系统能够一次生成 1～20 套不同剧本。
-6. 系统输出足够完整的数据，供游戏程序直接消费或转换成实际做牌逻辑。
+引擎负责：
 
-### 2.2 非目标
+1. 选择实际剧本长度。
+2. 生成玩家房间路线。
+3. 生成每局的胜、负、平结果。
+4. 生成胜负局台数和胡法。
+5. 计算服务费和玩家余额。
+6. 计算 RTP 或固定净输赢水位。
+7. 触发系统局并进行概率衰减。
+8. 在剧本末段向目标水位收敛。
+9. 验证所有硬约束。
+10. 从候选池选出最优的指定数量剧本。
 
-- 不负责决定玩家在真实游戏中何时进入剧本期。
-- 不负责真实牌墙、手牌和出牌步骤的构造。
-- 不模拟其他三名玩家的完整行为树。
-- 不负责房间匹配、支付、账号、风控或线上配置发布。
-- 不保证所有目标都能精确命中；金额和台数离散时，应返回最接近结果及偏差。
+引擎不负责：
 
-## 3. 核心术语
+- 真实牌墙和手牌生成。
+- 玩家出牌步骤。
+- 其他三名玩家的完整行为。
+- 匹配、账号、支付或风控。
+- 剧本何时在真实游戏中启用。
 
-### 3.1 剧本期
-
-系统对玩家进行结果调控的前 X 局。X 可以是固定值，也可以从最少局数和最多局数之间随机产生。
-
-### 3.2 普通局
-
-未触发系统调控的对局。先按平局概率判断平局，剩余概率由玩家胜、玩家负各占 50%。
-
-### 3.3 系统局
-
-玩家偏离目标水位后，按触发概率产生的定向对局：
-
-- 玩家高于目标水位：系统局方向为玩家负。
-- 玩家低于目标水位：系统局方向为玩家胜。
-- 玩家正好位于目标水位：不触发系统局。
-
-### 3.4 终局收敛局
-
-剧本最后阶段用于逼近水位目标的对局。系统在所有合法胜负候选中选择能最小化目标偏差的结果、胡法和台数。
-
-### 3.5 水位收入
-
-仅用于水位计算的胜局收入。根据配置，可以使用扣除服务费后的实际收入，也可以使用扣除服务费前的毛收入。
-
-### 3.6 实际净输赢
-
-玩家实际赢得金额减去实际输掉金额。玩家余额始终按实际净输赢变化。
-
-## 4. 用户使用流程
+## 3. 总体生成流程
 
 ```mermaid
 flowchart TD
-    A[配置基本信息与房间] --> B[配置剧本局数和胜局约束]
-    B --> C[选择玩家动线模式]
-    C --> D[选择水位1 RTP或水位2固定净输赢]
-    D --> E[配置服务费口径和系统局衰减]
-    E --> F[点击生成]
-    F --> G{配置是否合法}
-    G -- 否 --> H[显示具体冲突原因]
-    G -- 是 --> I[生成大量候选剧本]
-    I --> J[逐局验算余额、房间、连局和台数]
-    J --> K[终局收敛并计算目标偏差]
-    K --> L[按偏差排序并选择指定套数]
-    L --> M[展示、导出 JSON 或 CSV]
+    A[输入 GenerateConfig] --> B[配置校验]
+    B --> C{是否合法}
+    C -- 否 --> D[返回具体错误]
+    C -- 是 --> E[建立候选池]
+    E --> F[随机选择实际剧本长度]
+    F --> G[计算最低胜局数和可行性]
+    G --> H[生成房间路线]
+    H --> I[逐局枚举合法结果]
+    I --> J{进入末段收敛?}
+    J -- 否 --> K[普通局或系统局选择]
+    J -- 是 --> L[选择最接近目标的胜负候选]
+    K --> M[结算并更新状态]
+    L --> M
+    M --> N{剧本结束?}
+    N -- 否 --> I
+    N -- 是 --> O[独立验算与去重]
+    O --> P[按终局偏差排序]
+    P --> Q[返回指定数量剧本]
 ```
 
-## 5. 功能范围
+## 4. 核心接口
 
-## 5.1 基本信息
+建议提供纯函数接口：
 
-### 初始货币
+```ts
+type GenerateResult =
+  | {
+      ok: true;
+      scripts: GeneratedScript[];
+      diagnostics: GenerationDiagnostics;
+    }
+  | {
+      ok: false;
+      errors: GenerationError[];
+      diagnostics: GenerationDiagnostics;
+    };
 
-- 类型：非负整数。
-- 作用：第一局玩家总余额。
-- 第一局必须满足所选房间的最低准入金额。
-- 如果第一局余额不足，系统应提示具体房间下限和当前余额。
-
-### 随机种子
-
-- 类型：整数。
-- 作用：控制随机数序列。
-- 正式开发建议采用确定性随机：相同配置和相同种子必须生成相同结果。
-- 如需每次生成不同结果，应由产品显式刷新种子，不建议在底层自动叠加当前时间。
-
-## 5.2 剧本局数与胜局
-
-### 最少剧本局数
-
-- 允许范围：1～100。
-- 留空：不限制下限，生成计算时按 1 处理。
-
-### 最多剧本局数
-
-- 允许范围：1～100。
-- 留空：不限制上限，生成计算时按 100 处理。
-- 必须大于等于最少剧本局数。
-
-### 最少胜局
-
-- 允许范围：0～100。
-- 留空：不单独限制。
-
-### 最多胜局
-
-- 允许范围：0～100。
-- 留空：最多可等于实际剧本局数。
-- 不得小于最少胜局。
-
-### 最低胜局占比
-
-- 允许范围：0%～100%。
-- 支持小数。
-- 留空：不限制。
-- 根据实际随机出的剧本长度动态换算。
-
-有效最低胜局数公式：
-
-```text
-占比最低胜局数 = ceil(实际剧本局数 × 最低胜局占比 ÷ 100)
-
-有效最低胜局数 = max(
-  配置的最少胜局数， 
-  占比最低胜局数
-)
-```
-
-示例：
-
-```text
-实际剧本长度 = 50 局
-最低胜局占比 = 80%
-占比最低胜局数 = ceil(50 × 80%) = 40
-
-如果最少胜局另填 42，则有效最低胜局数为 42。
-如果最少胜局留空，则有效最低胜局数为 40。
-```
-
-### 胜局约束冲突
-
-以下情况必须阻止生成：
-
-- 有效最低胜局数大于实际剧本局数。
-- 有效最低胜局数大于最多胜局数。
-- 最大连胜限制导致无法放入足够胜局。
-
-最大连胜可容纳胜局数应通过序列计算获得。例如 50 局、最大连胜 4 时，最多只能安排 40 个胜局；如果要求 50 胜，系统应直接提示冲突。
-
-## 5.3 玩家动线
-
-系统支持三种互斥模式。
-
-### 固定房间模式
-
-- 用户选择一个房间。
-- 整个剧本期均在该房间进行。
-- 第一局初始货币必须达到该房间下限。
-
-### 指定动线模式
-
-输入格式示例：
-
-```text
-新手馆10，初级馆10，新手馆10
-```
-
-也支持：
-
-```text
-新手館*10,初級館*10,新手館*10
-```
-
-解析要求：
-
-- 支持中文逗号、英文逗号、分号和换行分隔。
-- 支持 `房间名+局数`、`房间名*局数`、`房间名×局数`。
-- 兼容“馆/館、级/級、师/師”。
-- 每段局数必须为 1～100 的整数。
-- 房间名称必须存在于房间配置中。
-
-如果指定动线总局数小于实际剧本局数：
-
-- 保留用户指定的前缀。
-- 剩余局数随机填充房间。
-
-如果指定动线总局数大于实际剧本局数：
-
-- 当前候选局数无效。
-- 如果所有可选剧本长度都小于指定动线，则整体生成失败。
-
-### 随机动线模式
-
-- 第一局从初始货币可准入的房间中随机选择。
-- 后续每局随机选择房间。
-- 在存在多个选项时，可提高换房概率，避免全程停留同一房间。
-- 随机路线必须经过实际余额验算；无法准入时废弃该候选路线并重试。
-
-## 5.4 换房与带入规则
-
-房间顺序按房间配置列表中的索引确定。
-
-### 留在同一房间
-
-```text
-下局开局余额 = 本局结算后余额
-```
-
-除最后一局外，下局开局余额必须大于等于房间下限。
-
-### 升场
-
-当新房间索引高于当前房间索引：
-
-```text
-下局开局余额 = 新房间上限
+function generateScripts(config: GenerateConfig): GenerateResult;
 ```
 
 要求：
 
-- 新房间上限不能为 -1。
-- 新房间上限必须大于等于新房间下限。
+- 函数不依赖全局状态。
+- 相同配置、相同算法版本、相同随机种子必须得到相同结果。
+- 所有随机选择必须使用传入种子创建的伪随机数生成器。
+- 生成结束后必须调用独立验算器复算结果。
 
-### 降场
+## 5. 输入数据结构
 
-当新房间索引低于当前房间索引：
+## 5.1 总配置
 
-```text
-下局开局余额 = min(当前结算后余额, 新房间上限)
-```
+```ts
+interface GenerateConfig {
+  algorithmVersion: string;
+  seed: number;
 
-如果新房间上限为 -1，则直接使用当前结算后余额。
+  initialCurrency: number;
 
-下局开局余额必须大于等于新房间下限。
+  rounds: RoundConstraint;
+  wins: WinConstraint;
+  streaks: StreakConstraint;
+  tais: TaiConstraint;
 
-### 剧本最后一局
+  route: RouteConfig;
+  rooms: RoomConfig[];
 
-- 最后一局之后不再校验下一个房间准入。
-- 最终余额允许低于当前房间下限，因为剧本期已经结束。
-- 系统不再以低于房间下限为目标，也不把它标记为必须破产。
+  water: WaterConfig;
+  settlement: SettlementConfig;
 
-## 5.5 房间数值配置
-
-每个房间包含以下字段：
-
-```json
-{
-  "name": "新手館",
-  "min": 2000,
-  "max": 10000,
-  "base": 100,
-  "tai": 100,
-  "fee": 5
+  scriptCount: number;
 }
 ```
 
-字段规则：
+## 5.2 剧本局数
 
-- `name`：房间唯一名称。
-- `min`：准入下限，必须大于等于 0。
-- `max`：带入上限；-1 表示无限。
-- `base`：底分，必须大于等于 0。
-- `tai`：每台价格，必须大于 0。
-- `fee`：服务费百分比，允许 1%～100%。
-
-## 5.6 台数与胡法
-
-### 台数
-
-- 麻将台数最低为 1，不允许出现 0 台。
-- 胜局与负局分别配置最小台和最大台。
-- 最小台和最大台相同时，使用固定台数。
-- 最大台留空代表业务上不限制。
-
-研发实现要求：
-
-- 搜索算法必须设置技术搜索上限，避免无限枚举。
-- 技术搜索上限不能直接变成业务硬上限。
-- 建议先在“最小台到最小台+8”窗口内搜索；找不到合法结果时，再扩展到动态上限。
-
-动态上限可以根据初始余额、房间上下限、底分和台价估算：
-
-```text
-最大参考余额 = 所有有限余额锚点中的最大值
-
-房间动态台数上限 =
-ceil((最大参考余额 - 房间底分) ÷ 房间台价) + 2
+```ts
+interface RoundConstraint {
+  min: number | null;
+  max: number | null;
+}
 ```
 
-动态上限建议至少为 50 台。
+规则：
 
-### 胡法与输法
+- `min` 和 `max` 允许范围为 1～100。
+- `null` 表示不限制。
+- 计算时，空下限按 1 处理，空上限按 100 处理。
+- `max` 不得小于 `min`。
 
-胜局支持：
+## 5.3 胜局约束
 
-- 玩家点炮胡。
-- 玩家自摸。
-
-负局支持：
-
-- 玩家点炮。
-- 对手自摸。
-
-平局定义：
-
-- 其他玩家之间发生点炮，与目标玩家无关。
-- 玩家本局金额变化为 0。
-- 台数、倍率和服务费为空或 0。
-
-## 5.7 结算公式
-
-### 单局基础分
-
-```text
-单局分 = 房间底分 + 房间台价 × 台数
+```ts
+interface WinConstraint {
+  minCount: number | null;
+  maxCount: number | null;
+  minRatePercent: number | null;
+}
 ```
 
-### 胜局毛收入
+规则：
+
+- `minCount`：最少胜局，空表示不限制。
+- `maxCount`：最多胜局，空表示最多等于实际剧本长度。
+- `minRatePercent`：最低胜局占比，允许 0～100，空表示不限制。
+
+根据实际剧本长度计算有效最低胜局数：
 
 ```text
-胜局毛收入 = 单局分 × 胜局对应倍率
-```
+rateMinWins =
+  minRatePercent 为空
+    ? 0
+    : ceil(actualRounds × minRatePercent ÷ 100)
 
-倍率来源：
+effectiveMinWins = max(
+  minCount 为空时取 0,
+  rateMinWins
+)
 
-- 点炮赢倍率。
-- 自摸赢倍率。
-
-### 胜局服务费
-
-```text
-服务费 = round(胜局毛收入 × 房间服务费百分比 ÷ 100)
-
-玩家实际赢得金额 = 胜局毛收入 - 服务费
+effectiveMaxWins =
+  maxCount 为空
+    ? actualRounds
+    : min(maxCount, actualRounds)
 ```
 
 示例：
 
 ```text
-毛收入 = 1000
-服务费 = 5%
-服务费金额 = 50
-实际赢得金额 = 950
+actualRounds = 50
+minRatePercent = 80
+rateMinWins = ceil(50 × 0.8) = 40
+
+因此剧本至少包含 40 个胜局。
 ```
 
-### 负局金额
+## 5.4 连局约束
+
+```ts
+interface StreakConstraint {
+  maxWin: number | null;
+  maxLoss: number | null;
+  maxDraw: number | null;
+}
+```
+
+规则：
+
+- 非空值必须大于等于 1。
+- `null` 表示不限制。
+- 平局打断连胜和连败。
+- 胜局或负局打断连平。
+- 系统局和终局收敛局同样必须遵守连局约束。
+
+## 5.5 台数约束
+
+```ts
+interface TaiConstraint {
+  winMin: number | null;
+  winMax: number | null;
+  lossMin: number | null;
+  lossMax: number | null;
+}
+```
+
+规则：
+
+- 所有胜负局台数至少为 1。
+- 平局台数为 `null`。
+- 最小台为空时按 1 处理。
+- 最大台为空代表业务上不限制。
+- 最大台不得小于最小台。
+
+为了避免无限枚举，程序可设置动态搜索上限，但不能把技术上限解释为业务硬限制。
+
+建议搜索策略：
+
+1. 首轮搜索 `minTai～minTai+8`。
+2. 找不到合法结果时扩大搜索窗口。
+3. 最终不超过动态台数上限。
+
+动态台数上限：
 
 ```text
-理论损失 = 单局分 × 负局对应倍率
+largestBalance =
+  初始货币、所有房间下限、所有有限房间上限中的最大值
 
-本局带入 = 房间上限为 -1
-  ? 开局余额
-  : min(开局余额, 房间上限)
+roomTaiCap =
+  ceil((largestBalance - room.baseScore) ÷ room.taiPrice) + 2
 
-实际损失 = min(本局带入, 理论损失)
+dynamicTaiCap = max(50, 所有 roomTaiCap)
 ```
 
-倍率来源：
+## 5.6 房间
 
-- 点炮输倍率。
-- 对手自摸输倍率。
+```ts
+interface RoomConfig {
+  id: string;
+  name: string;
+  minCurrency: number;
+  maxCurrency: number; // -1 表示无上限
+  baseScore: number;
+  taiPrice: number;
+  serviceFeePercent: number;
+  rank: number;
+}
+```
 
-### 余额
+校验：
+
+- 房间至少有一个。
+- `id` 唯一。
+- `minCurrency >= 0`。
+- `maxCurrency == -1` 或 `maxCurrency >= minCurrency`。
+- `baseScore >= 0`。
+- `taiPrice > 0`。
+- `serviceFeePercent` 在 1～100 之间。
+- `rank` 唯一，用于判断升场和降场。
+
+## 5.7 动线
+
+```ts
+type RouteMode = "fixed" | "specified" | "random";
+
+interface RouteConfig {
+  mode: RouteMode;
+
+  fixedRoomId?: string;
+
+  specifiedSegments?: Array<{
+    roomId: string;
+    rounds: number;
+  }>;
+}
+```
+
+固定房间：
+
+- 所有局使用 `fixedRoomId`。
+
+指定动线：
+
+- 按顺序展开 `specifiedSegments`。
+- 指定总局数可以小于实际剧本长度。
+- 不足部分随机补齐合法房间。
+- 指定总局数不得大于实际剧本长度。
+
+随机动线：
+
+- 第一局在初始货币可准入的房间中随机选择。
+- 后续局随机选择房间。
+- 随机结果仍必须通过余额和准入校验。
+
+## 5.8 水位
+
+```ts
+type WaterMode = "rtp" | "fixedNet";
+type FeeWaterMode = "deductFee" | "ignoreFee";
+
+interface WaterConfig {
+  mode: WaterMode;
+
+  rtpTargetPercent?: number;
+  fixedNetTarget?: number;
+
+  feeMode: FeeWaterMode;
+
+  drawRatePercent: number;
+
+  systemBaseRatePercent: number;
+  systemDecayPoints: number;
+  systemMinRatePercent: number;
+}
+```
+
+校验：
+
+- RTP 目标必须大于等于 0。
+- 固定净输赢允许负数。
+- 平局概率必须在 0～100 之间。
+- 系统局初始概率必须在 0～100 之间。
+- 每次衰减必须在 0～100 个百分点之间。
+- 最低触发概率必须在 0～100 之间。
+- 最低触发概率不得高于初始概率。
+
+## 5.9 结算倍率
+
+```ts
+interface SettlementConfig {
+  ronWinMultiplier: number;
+  tsumoWinMultiplier: number;
+  discardLossMultiplier: number;
+  opponentTsumoLossMultiplier: number;
+}
+```
+
+所有倍率必须大于 0。
+
+## 6. 输出数据结构
+
+## 6.1 剧本
+
+```ts
+interface GeneratedScript {
+  id: number;
+  actualRounds: number;
+
+  requiredMinWins: number;
+  allowedMaxWins: number;
+
+  finalWaterValue: number | "Infinity";
+  targetWaterValue: number;
+  targetDistance: number;
+
+  totals: ScriptTotals;
+  rounds: GeneratedRound[];
+}
+```
+
+## 6.2 累计值
+
+```ts
+interface ScriptTotals {
+  actualWon: number;
+  waterWon: number;
+  actualLost: number;
+
+  actualNet: number;
+  waterNet: number;
+
+  winCount: number;
+  lossCount: number;
+  drawCount: number;
+}
+```
+
+区别：
 
 ```text
-胜局实际变化 = +玩家实际赢得金额
-负局实际变化 = -实际损失
-平局实际变化 = 0
+actualWon = 玩家实际收到的胜局金额之和
+waterWon = 按水位服务费口径统计的胜局收入之和
+actualLost = 玩家实际输掉金额之和
 
-本局结算后余额 = max(0, 开局余额 + 本局实际变化)
+actualNet = actualWon - actualLost
+waterNet = waterWon - actualLost
 ```
 
-## 5.8 连局限制
+## 6.3 单局
 
-### 最大连胜
+```ts
+type RoundResult = "win" | "loss" | "draw";
+type RoundMethod =
+  | "ronWin"
+  | "tsumoWin"
+  | "discardLoss"
+  | "opponentTsumoLoss"
+  | null;
 
-- 填写时必须大于等于 1。
-- 留空表示不限。
-- 平局和负局都会打断连胜。
+interface GeneratedRound {
+  index: number;
 
-### 最大连败
+  roomId: string;
+  openingCurrency: number;
+  buyInCurrency: number;
 
-- 填写时必须大于等于 1。
-- 留空表示不限。
-- 平局和胜局都会打断连败。
+  result: RoundResult;
+  method: RoundMethod;
+  tai: number | null;
 
-### 最大连平
+  score: number;
+  multiplier: number | null;
 
-- 填写时必须大于等于 1。
-- 留空表示不限。
-- 胜局和负局都会打断连平。
+  grossAmount: number;
+  serviceFee: number;
+  actualDelta: number;
+  endingCurrency: number;
 
-### 约束优先级
+  waterBefore: number | "Infinity";
+  waterAfter: number | "Infinity";
 
-连胜、连败和连平都是硬约束。系统局或终局收敛不能突破这些限制。
+  controlType: "normal" | "system" | "convergence";
+  systemTriggerProbability: number | null;
 
-如果系统希望安排某个结果，但该结果会突破连局限制：
+  nextRoomId: string | null;
+  nextOpeningCurrency: number | null;
+  transitionType: "stay" | "upgrade" | "downgrade" | "end";
+}
+```
 
-- 系统局降级为普通局，并从其他合法结果中选择。
-- 如果没有任何合法结果，当前候选剧本失败并重试。
+## 7. 房间与余额规则
 
-## 5.9 玩家水位
-
-两种水位模式只能选择一个。
-
-### 水位 1：RTP
+## 7.1 第一局
 
 ```text
-当前 RTP = 累计水位收入 ÷ 累计实际输钱金额
+openingCurrency = initialCurrency
 ```
 
-特殊情况：
-
-- 尚无胜负金额：当前 RTP 按目标 RTP 处理。
-- 有水位收入但尚未输钱：当前 RTP 为正无穷。
-- 目标值使用百分比输入，计算时除以 100 转成比率。
-
-方向判断：
-
-- 当前 RTP > 目标 RTP：高于水位，系统局倾向玩家负。
-- 当前 RTP < 目标 RTP：低于水位，系统局倾向玩家胜。
-- 当前 RTP = 目标 RTP：不触发系统局。
-
-### 水位 2：固定净输赢
+第一局必须满足：
 
 ```text
-当前水位净输赢 = 累计水位收入 - 累计实际输钱金额
+openingCurrency >= room.minCurrency
 ```
 
-目标允许为负数。
+## 7.2 本局带入
 
-方向判断：
+```text
+buyInCurrency =
+  room.maxCurrency == -1
+    ? openingCurrency
+    : min(openingCurrency, room.maxCurrency)
+```
 
-- 当前水位净输赢 > 目标：高于水位，系统局倾向玩家负。
-- 当前水位净输赢 < 目标：低于水位，系统局倾向玩家胜。
-- 当前水位净输赢 = 目标：不触发系统局。
+玩家总余额和本局带入金额是两个概念：
 
-### 水位是否扣除服务费
+- 输钱最多损失本局带入金额。
+- 赢得金额加到玩家总余额。
 
-该配置只影响“水位收入”，不影响玩家真实余额。
+## 7.3 留在同一房间
+
+```text
+nextOpeningCurrency = endingCurrency
+```
+
+如果还有下一局：
+
+```text
+nextOpeningCurrency >= currentRoom.minCurrency
+```
+
+## 7.4 升场
+
+当：
+
+```text
+nextRoom.rank > currentRoom.rank
+```
+
+则：
+
+```text
+nextOpeningCurrency = nextRoom.maxCurrency
+```
+
+要求：
+
+- `nextRoom.maxCurrency != -1`。
+- `nextOpeningCurrency >= nextRoom.minCurrency`。
+
+## 7.5 降场
+
+当：
+
+```text
+nextRoom.rank < currentRoom.rank
+```
+
+则：
+
+```text
+nextOpeningCurrency =
+  nextRoom.maxCurrency == -1
+    ? endingCurrency
+    : min(endingCurrency, nextRoom.maxCurrency)
+```
+
+要求：
+
+```text
+nextOpeningCurrency >= nextRoom.minCurrency
+```
+
+## 7.6 剧本最后一局
+
+- 不再校验下一房间准入。
+- 最终余额允许低于当前房间下限。
+- 生成目标不是让玩家破产。
+
+## 8. 单局结算
+
+## 8.1 单局分
+
+胜负局：
+
+```text
+score = room.baseScore + room.taiPrice × tai
+```
+
+平局：
+
+```text
+score = 0
+tai = null
+multiplier = null
+```
+
+## 8.2 胜局
+
+点炮胡：
+
+```text
+grossAmount = score × ronWinMultiplier
+```
+
+玩家自摸：
+
+```text
+grossAmount = score × tsumoWinMultiplier
+```
+
+服务费：
+
+```text
+serviceFee =
+  round(grossAmount × room.serviceFeePercent ÷ 100)
+```
+
+实际变化：
+
+```text
+actualDelta = grossAmount - serviceFee
+```
+
+## 8.3 负局
+
+玩家点炮：
+
+```text
+grossAmount = score × discardLossMultiplier
+```
+
+对手自摸：
+
+```text
+grossAmount = score × opponentTsumoLossMultiplier
+```
+
+实际变化：
+
+```text
+actualDelta = -min(buyInCurrency, grossAmount)
+```
+
+## 8.4 平局
+
+平局表示其他玩家之间发生点炮，与目标玩家无关：
+
+```text
+grossAmount = 0
+serviceFee = 0
+actualDelta = 0
+tai = null
+method = null
+```
+
+## 8.5 结算后余额
+
+```text
+endingCurrency = max(0, openingCurrency + actualDelta)
+```
+
+## 9. 水位计算
+
+## 9.1 水位收入
 
 扣除服务费：
 
 ```text
-水位收入 = 胜局毛收入 - 服务费
+本局水位收入 = actualDelta
 ```
 
 不扣除服务费：
 
 ```text
-水位收入 = 胜局毛收入
+本局水位收入 = grossAmount
 ```
 
-无论选择哪种模式：
+注意：
+
+- 该配置只改变水位统计。
+- 玩家真实余额始终按扣除服务费后的 `actualDelta` 变化。
+
+## 9.2 RTP 水位
 
 ```text
-玩家实际余额增加 = 胜局毛收入 - 服务费
+currentRtp = waterWon ÷ actualLost
 ```
 
-## 5.10 系统局触发概率与衰减
-
-配置项：
-
-- 初始触发概率：0%～100%。
-- 每次衰减：0～100 个百分点。
-- 最低触发概率：0%～100%。
-- 最低触发概率不得高于初始触发概率。
-
-### 偏离强度
-
-RTP 模式：
+特殊情况：
 
 ```text
-RTP偏离值 =
-(当前RTP - 目标RTP) ÷ max(0.01, 目标RTP)
+waterWon == 0 且 actualLost == 0
+  => currentRtp = targetRtp
 
-偏离强度 = clamp(abs(RTP偏离值), 0, 1)
+waterWon > 0 且 actualLost == 0
+  => currentRtp = Infinity
 ```
 
-固定净输赢模式：
+方向：
 
 ```text
-固定水位归一化尺度 = max(
+currentRtp > targetRtp => above
+currentRtp < targetRtp => below
+currentRtp == targetRtp => onTarget
+```
+
+## 9.3 固定净输赢水位
+
+```text
+currentWaterNet = waterWon - actualLost
+```
+
+方向：
+
+```text
+currentWaterNet > fixedTarget => above
+currentWaterNet < fixedTarget => below
+currentWaterNet == fixedTarget => onTarget
+```
+
+## 10. 普通局
+
+普通局结果概率：
+
+```text
+drawProbability = drawRatePercent ÷ 100
+
+winProbability = (1 - drawProbability) ÷ 2
+lossProbability = (1 - drawProbability) ÷ 2
+```
+
+例如：
+
+```text
+drawRatePercent = 10
+
+draw = 10%
+win = 45%
+loss = 45%
+```
+
+随机前先过滤不合法结果，再在剩余结果中按权重重新归一化。
+
+如果某结果权重为 0，但它是满足硬约束的唯一结果，引擎可以强制选择该结果，避免生成无解。
+
+## 11. 系统局
+
+## 11.1 系统局方向
+
+```text
+waterSide == above => systemResult = loss
+waterSide == below => systemResult = win
+waterSide == onTarget => 不触发系统局
+```
+
+## 11.2 偏离强度
+
+### RTP
+
+```text
+rtpDeviation =
+  (currentRtp - targetRtp)
+  ÷ max(0.01, targetRtp)
+
+intensity = clamp(abs(rtpDeviation), 0, 1)
+```
+
+`Infinity` 的偏离强度按 1 处理。
+
+### 固定净输赢
+
+```text
+scale = max(
   1,
-  abs(固定净输赢目标),
-  初始货币 × 25%,
-  当前房间底分 + 当前房间台价 × 3
+  abs(fixedTarget),
+  initialCurrency × 0.25,
+  room.baseScore + room.taiPrice × 3
 )
 
-固定水位偏离值 =
-(当前水位净输赢 - 固定净输赢目标) ÷ 固定水位归一化尺度
+fixedDeviation =
+  (currentWaterNet - fixedTarget)
+  ÷ scale
 
-偏离强度 = clamp(abs(固定水位偏离值), 0, 1)
+intensity = clamp(abs(fixedDeviation), 0, 1)
 ```
 
-### 衰减后基础概率
+## 11.3 概率衰减
 
 ```text
-衰减后基础概率 = max(
-  最低触发概率,
-  初始触发概率 - 已触发系统局次数 × 每次衰减
-)
-```
-
-### 实际触发概率
-
-玩家正好位于目标水位：
-
-```text
-实际触发概率 = 0
-```
-
-玩家偏离目标水位：
-
-```text
-实际触发概率 = clamp(
-  max(
-    最低触发概率,
-    衰减后基础概率 × 偏离强度
-  ),
-  0,
-  100
+decayedBaseRate = max(
+  systemMinRatePercent,
+  systemBaseRatePercent
+    - triggeredSystemRoundCount × systemDecayPoints
 )
 ```
 
-### 衰减计数重置
-
-- 每实际触发一次系统局，系统局计数加 1。
-- 普通局不会重置计数。
-- 终局收敛局不会增加系统局计数。
-- 当玩家从目标一侧跨到另一侧，或正好到达目标时，系统局计数重置为 0。
-
-### 普通局概率
+实际触发概率：
 
 ```text
-平局概率 = 配置的平局概率
+waterSide == onTarget:
+  triggerProbability = 0
 
-玩家胜概率 = (100% - 平局概率) ÷ 2
+waterSide != onTarget:
+  triggerProbability = clamp(
+    max(
+      systemMinRatePercent,
+      decayedBaseRate × intensity
+    ),
+    0,
+    100
+  ) ÷ 100
+```
 
-玩家负概率 = (100% - 平局概率) ÷ 2
+## 11.4 衰减计数
+
+- 成功触发一个系统局后，`triggeredSystemRoundCount += 1`。
+- 普通局不重置计数。
+- 终局收敛局不增加计数。
+- 玩家从目标一侧跨到另一侧，或正好到达目标时，计数重置为 0。
+
+## 11.5 系统局降级
+
+如果系统局方向违反任一硬约束：
+
+- 最大连胜、连败或连平。
+- 最少/最多胜局。
+- 剩余胜局可行性。
+- 房间余额或准入。
+- 台数范围。
+
+则本局不使用系统局方向，降级为普通局，从合法结果中选择。
+
+## 12. 胜局和连局约束求解
+
+## 12.1 最大可安排胜局
+
+生成前应计算在最大连胜条件下，指定长度最多可放入多少胜局。
+
+伪代码：
+
+```ts
+function maxFutureWins(
+  rounds: number,
+  currentWinStreak: number,
+  maxWinStreak: number | null
+): number {
+  if (maxWinStreak == null) return rounds;
+
+  let wins = 0;
+  let run = currentWinStreak;
+
+  for (let i = 0; i < rounds; i++) {
+    if (run < maxWinStreak) {
+      wins++;
+      run++;
+    } else {
+      // 必须插入一个非胜局打断连胜
+      run = 0;
+    }
+  }
+
+  return wins;
+}
 ```
 
 示例：
 
 ```text
-平局概率 = 10%
-玩家胜概率 = 45%
-玩家负概率 = 45%
+剧本长度 = 50
+最大连胜 = 4
+
+可排列为：
+赢赢赢赢 非赢
+赢赢赢赢 非赢
+...
+
+最多胜局 = 40
 ```
 
-## 5.11 终局收敛
+## 12.2 逐局前瞻
 
-### 收敛区间
+每次选择本局结果前，必须保证剩余局数仍能完成最低胜局数。
 
 ```text
-收敛局数 = max(
+winsAfter =
+  currentWinCount
+  + (candidateResult == win ? 1 : 0)
+
+maxWinsInRemaining =
+  maxFutureWins(
+    remainingRounds,
+    candidateWinStreakAfter,
+    maxWinStreak
+  )
+
+如果：
+winsAfter + maxWinsInRemaining < effectiveMinWins
+
+则该候选结果非法。
+```
+
+## 12.3 连平
+
+单独维护：
+
+```text
+currentDrawStreak =
+  result == draw
+    ? currentDrawStreak + 1
+    : 0
+```
+
+当：
+
+```text
+currentDrawStreak >= maxDraw
+```
+
+下一局不得继续选择平局。
+
+## 13. 终局收敛
+
+## 13.1 收敛局数
+
+```text
+convergenceRounds = max(
   3,
-  ceil(实际剧本局数 × 20%)
+  ceil(actualRounds × 0.2)
 )
+
+convergenceStartIndex =
+  actualRounds - convergenceRounds
 ```
 
-剧本最后“收敛局数”进入终局收敛模式。
+从 `convergenceStartIndex` 开始进入终局收敛。
 
-### 候选规则
+## 13.2 候选选择
 
-1. 枚举本局所有满足余额、房间、胜局数、台数及连局限制的候选。
-2. 优先排除平局候选。
-3. 分别模拟每个胜负候选结算后的水位。
-4. 选择目标偏差最小的候选。
-5. 多个候选偏差相同时随机选择，保留剧本随机性。
-6. 只有全部胜负候选都不合法时，才允许平局兜底。
+终局收敛每局执行：
 
-### RTP 目标偏差
+1. 枚举所有合法结果。
+2. 枚举合法胡法。
+3. 枚举合法台数。
+4. 优先移除平局候选。
+5. 对每个候选模拟结算后的累计水位。
+6. 计算候选的目标偏差。
+7. 选择目标偏差最小的候选。
+8. 偏差相同的候选随机选择。
+
+只有所有胜负候选都非法时，才允许平局兜底。
+
+## 13.3 目标偏差
+
+RTP：
 
 ```text
-RTP目标偏差 =
-abs(最终水位RTP - 目标RTP) × 100
+rtpDistance =
+  abs(finalRtp - targetRtp) × 100
 ```
 
-单位为“百分点”。
+单位为百分点。
 
-### 固定净输赢目标偏差
+固定净输赢：
 
 ```text
-固定目标偏差 =
-abs(最终水位净输赢 - 固定净输赢目标)
+fixedDistance =
+  abs(finalWaterNet - fixedNetTarget)
 ```
 
 单位为货币。
 
-### 收敛说明
+## 13.4 不保证精确命中
 
-- “尽量达到”不等于任何配置都能精确命中。
-- 台数、底分、倍率和服务费会使可达金额呈离散分布。
-- 无法精确命中时，系统必须显示最终值和具体偏差。
-- 系统不得使用连续平局维持目标值。
+以下因素会导致目标只能近似命中：
 
-## 5.12 多候选生成与最终选优
+- 房间底分。
+- 台价。
+- 胜负倍率。
+- 服务费及四舍五入。
+- 台数范围。
+- 胜局占比。
+- 最大连胜、连败和连平。
+- 房间准入。
 
-系统不能生成到指定套数后立即停止，应先生成候选池再排序。
+无法精确命中不是生成失败。引擎应返回最接近方案，并提供最终偏差。
 
-建议候选池大小：
+## 14. 候选池
+
+## 14.1 候选数量
 
 ```text
-候选池目标数 = min(
+candidateTarget = min(
   400,
-  max(150, 用户要求剧本数 × 20)
+  max(150, scriptCount × 20)
 )
 ```
 
 最大尝试次数：
 
 ```text
-最大尝试次数 = max(
+maxAttempts = max(
   2400,
-  候选池目标数 × 40
+  candidateTarget × 40
 )
 ```
 
-候选去重键至少包含：
+## 14.2 候选去重
 
-- 每局房间。
-- 每局结果。
-- 每局胡法或输法。
-- 每局台数。
-
-最终排序优先级：
-
-1. 终局目标偏差从小到大。
-2. 胜局台数重复惩罚从小到大。
-3. 在满足前两项时保留随机性。
-
-系统从排序后的候选池中取用户要求的 1～20 套。
-
-## 5.13 生成套数
-
-- 允许范围：1～20。
-- 必须为整数。
-- 系统应生成用户指定的完整套数。
-- 如果只能找到部分方案，系统不输出不完整结果，而是提示“只能找到 X 套，未达到 Y 套”并列出主要冲突原因。
-
-## 6. 生成算法
-
-## 6.1 总体伪代码
+去重键至少包含：
 
 ```text
-读取并校验配置
-
-解析指定动线前缀
-
-根据局数范围生成可选局数列表
-
-循环生成候选，直到：
-  候选数量达到候选池目标
-  或达到最大尝试次数
-
-  随机选择本候选的实际局数
-
-  计算有效最低胜局数
-  校验最多胜局与最大连胜是否可实现
-
-  生成完整房间路线
-
-  初始化：
-    玩家余额
-    胜/负/平计数
-    连胜/连败/连平状态
-    实际赢得金额
-    水位收入
-    实际输掉金额
-    系统局衰减计数
-
-  逐局处理：
-    校验当前房间准入
-    枚举合法结果
-    枚举胡法和台数
-    计算结算和下局准入
-
-    如果处于终局收敛：
-      从合法胜负候选中选择目标偏差最小项
-    否则：
-      计算当前水位
-      计算系统局触发概率
-      如果触发且定向结果合法：
-        选择系统局定向结果
-      否则：
-        按普通局概率随机结果
-
-    更新余额、水位、连局状态和衰减计数
-
-  验证完整剧本
-  去重后加入候选池
-
-如果合法候选少于要求套数：
-  返回具体失败原因
-
-按终局偏差和随机性指标排序
-返回指定套数
+每局房间
++ 每局结果
++ 每局胡法
++ 每局台数
 ```
 
-## 6.2 合法结果枚举
+伪代码：
 
-每局依次检查“赢、输、平”是否可用。
+```ts
+const key = rounds
+  .map(r => `${r.roomId}-${r.result}-${r.method}-${r.tai ?? "-"}`)
+  .join("|");
+```
 
-赢候选必须满足：
+## 14.3 最终排序
 
-- 未超过最多胜局。
-- 不突破最大连胜。
-- 剩余局数仍可完成有效最低胜局。
-- 台数大于等于 1。
-- 结算后能进入下一局房间。
+排序优先级：
 
-输候选必须满足：
+1. 终局目标偏差升序。
+2. 胜局台数重复惩罚升序。
+3. 随机打散同分候选。
 
-- 不突破最大连败。
-- 剩余局数仍可完成有效最低胜局。
-- 台数大于等于 1。
-- 结算后能进入下一局房间。
+台数重复惩罚可以综合：
 
-平候选必须满足：
+- 胜局中出现次数最多的台数占比。
+- 相邻胜局使用相同台数的比例。
 
-- 不突破最大连平。
-- 剩余局数仍可完成有效最低胜局。
-- 结算后能进入下一局房间。
+从排序结果取前 `scriptCount` 套。
 
-## 6.3 剩余胜局可行性
+如果最终候选少于 `scriptCount`：
 
-系统不能等到最后几局才强制补胜局。每次选择结果前，都要计算剩余位置在最大连胜约束下最多还能放多少胜局。
+- 整体返回失败。
+- 不返回数量不足的半成品。
+- 返回找到的候选数和主要冲突原因。
+
+## 15. 完整生成伪代码
+
+```ts
+function generateScripts(config: GenerateConfig): GenerateResult {
+  const errors = validateConfig(config);
+  if (errors.length > 0) {
+    return failure(errors);
+  }
+
+  const rng = createSeededRandom(config.seed);
+
+  const minRounds = config.rounds.min ?? 1;
+  const maxRounds = config.rounds.max ?? 100;
+
+  const candidateTarget = Math.min(
+    400,
+    Math.max(150, config.scriptCount * 20)
+  );
+
+  const maxAttempts = Math.max(
+    2400,
+    candidateTarget * 40
+  );
+
+  const candidates: GeneratedScript[] = [];
+  const usedKeys = new Set<string>();
+  const reasons = new Set<string>();
+
+  for (
+    let attempt = 0;
+    attempt < maxAttempts && candidates.length < candidateTarget;
+    attempt++
+  ) {
+    const actualRounds = randomInt(rng, minRounds, maxRounds);
+
+    const minWins = calculateEffectiveMinWins(
+      config.wins,
+      actualRounds
+    );
+
+    const maxWins =
+      config.wins.maxCount ?? actualRounds;
+
+    if (minWins > maxWins) {
+      reasons.add(
+        `${actualRounds}局至少需要${minWins}胜，` +
+        `但最多胜局仅允许${maxWins}`
+      );
+      continue;
+    }
+
+    const maximumWinsByStreak = maxFutureWins(
+      actualRounds,
+      0,
+      config.streaks.maxWin
+    );
+
+    if (minWins > maximumWinsByStreak) {
+      reasons.add(
+        `${actualRounds}局至少需要${minWins}胜，` +
+        `但最大连胜限制下最多只能安排${maximumWinsByStreak}胜`
+      );
+      continue;
+    }
+
+    const route = createRoute(
+      config,
+      actualRounds,
+      rng
+    );
+
+    if (!route.ok) {
+      reasons.add(route.error);
+      continue;
+    }
+
+    const script = generateOneScript(
+      config,
+      route.rooms,
+      minWins,
+      maxWins,
+      rng
+    );
+
+    if (!script.ok) {
+      reasons.add(script.error);
+      continue;
+    }
+
+    const verification = verifyScript(
+      config,
+      script.value
+    );
+
+    if (!verification.ok) {
+      reasons.add(verification.error);
+      continue;
+    }
+
+    const key = buildScriptKey(script.value);
+    if (usedKeys.has(key)) {
+      continue;
+    }
+
+    usedKeys.add(key);
+    candidates.push(script.value);
+  }
+
+  if (candidates.length < config.scriptCount) {
+    return failure([
+      {
+        code: "NOT_ENOUGH_SCRIPTS",
+        message:
+          `只能找到${candidates.length}套，` +
+          `未达到要求的${config.scriptCount}套`,
+        details: Array.from(reasons).slice(0, 4)
+      }
+    ]);
+  }
+
+  candidates.sort(compareScripts);
+
+  return {
+    ok: true,
+    scripts: candidates.slice(0, config.scriptCount),
+    diagnostics: buildDiagnostics()
+  };
+}
+```
+
+## 16. 单个剧本伪代码
+
+```ts
+function generateOneScript(
+  config: GenerateConfig,
+  rooms: RoomConfig[],
+  requiredMinWins: number,
+  allowedMaxWins: number,
+  rng: Random
+): OneScriptResult {
+  let balance = config.initialCurrency;
+
+  let totals: ScriptTotals = {
+    actualWon: 0,
+    waterWon: 0,
+    actualLost: 0,
+    actualNet: 0,
+    waterNet: 0,
+    winCount: 0,
+    lossCount: 0,
+    drawCount: 0
+  };
+
+  let lastResult: RoundResult | null = null;
+  let currentWinStreak = 0;
+  let currentLossStreak = 0;
+  let currentDrawStreak = 0;
+  let triggeredSystemRoundCount = 0;
+
+  const output: GeneratedRound[] = [];
+
+  const convergenceRounds = Math.max(
+    3,
+    Math.ceil(rooms.length * 0.2)
+  );
+
+  const convergenceStart =
+    rooms.length - convergenceRounds;
+
+  for (let index = 0; index < rooms.length; index++) {
+    const room = rooms[index];
+    const nextRoom = rooms[index + 1] ?? null;
+
+    if (balance < room.minCurrency) {
+      return failure(
+        `第${index + 1}局进入${room.name}余额不足`
+      );
+    }
+
+    const state = {
+      index,
+      balance,
+      room,
+      nextRoom,
+      totals,
+      lastResult,
+      currentWinStreak,
+      currentLossStreak,
+      currentDrawStreak,
+      requiredMinWins,
+      allowedMaxWins
+    };
+
+    const legalCandidates =
+      enumerateLegalRoundCandidates(
+        config,
+        state,
+        rng
+      );
+
+    if (legalCandidates.length === 0) {
+      return failure(
+        `第${index + 1}局没有合法结果`
+      );
+    }
+
+    let selected: RoundCandidate;
+
+    if (index >= convergenceStart) {
+      selected = selectConvergenceCandidate(
+        config,
+        totals,
+        legalCandidates,
+        rng
+      );
+    } else {
+      const waterState = calculateWaterState(
+        config,
+        totals,
+        room
+      );
+
+      const triggerProbability =
+        calculateSystemTriggerProbability(
+          config,
+          waterState,
+          triggeredSystemRoundCount
+        );
+
+      const systemResult =
+        waterState.side === "above"
+          ? "loss"
+          : waterState.side === "below"
+            ? "win"
+            : null;
+
+      const canUseSystemResult =
+        systemResult != null
+        && legalCandidates.some(
+          c => c.result === systemResult
+        );
+
+      const triggered =
+        canUseSystemResult
+        && rng.next() < triggerProbability;
+
+      if (triggered) {
+        selected = randomCandidate(
+          legalCandidates.filter(
+            c => c.result === systemResult
+          ),
+          rng
+        );
+
+        selected.controlType = "system";
+      } else {
+        selected = selectNormalCandidate(
+          config,
+          legalCandidates,
+          rng
+        );
+
+        selected.controlType = "normal";
+      }
+    }
+
+    const beforeWater = calculateWaterState(
+      config,
+      totals,
+      room
+    );
+
+    totals = applyCandidateToTotals(
+      config,
+      totals,
+      selected
+    );
+
+    const afterWater = calculateWaterState(
+      config,
+      totals,
+      room
+    );
+
+    if (
+      beforeWater.side !== "onTarget"
+      && afterWater.side !== beforeWater.side
+    ) {
+      triggeredSystemRoundCount = 0;
+    } else if (
+      selected.controlType === "system"
+    ) {
+      triggeredSystemRoundCount++;
+    }
+
+    updateStreakState(selected.result);
+
+    output.push(
+      buildGeneratedRound(
+        state,
+        selected,
+        beforeWater,
+        afterWater
+      )
+    );
+
+    balance = selected.nextOpeningCurrency;
+  }
+
+  if (totals.winCount < requiredMinWins) {
+    return failure("最终胜局数不足");
+  }
+
+  if (totals.winCount > allowedMaxWins) {
+    return failure("最终胜局数超过上限");
+  }
+
+  return success(
+    buildGeneratedScript(
+      config,
+      totals,
+      output
+    )
+  );
+}
+```
+
+## 17. 独立验算器
+
+生成器完成后，必须由独立的 `verifyScript` 从初始状态重新计算整套剧本。
+
+验算器不得直接信任生成阶段保存的累计值。
+
+必须检查：
+
+1. 局数是否在范围内。
+2. 房间路线是否符合模式。
+3. 第一局余额是否能进入房间。
+4. 每次升场和降场余额是否正确。
+5. 每局台数是否大于等于 1。
+6. 平局台数是否为 `null`。
+7. 单局分是否正确。
+8. 胜负倍率是否正确。
+9. 服务费是否正确四舍五入。
+10. 实际金额变化是否正确。
+11. 结算后余额是否正确。
+12. 水位收入是否使用正确服务费口径。
+13. RTP 或固定净输赢是否正确。
+14. 胜局数是否满足数量与占比。
+15. 是否超过最多胜局。
+16. 是否突破最大连胜。
+17. 是否突破最大连败。
+18. 是否突破最大连平。
+19. 非最后一局是否能进入下一房间。
+20. `controlType` 是否符合系统局和收敛规则。
+21. 终局目标偏差是否计算正确。
+
+建议接口：
+
+```ts
+interface VerifyResult {
+  ok: boolean;
+  errors: Array<{
+    roundIndex?: number;
+    code: string;
+    message: string;
+  }>;
+}
+
+function verifyScript(
+  config: GenerateConfig,
+  script: GeneratedScript
+): VerifyResult;
+```
+
+## 18. 错误码
+
+建议至少包含：
+
+```ts
+type GenerationErrorCode =
+  | "INVALID_CONFIG"
+  | "INVALID_ROUND_RANGE"
+  | "INVALID_WIN_RANGE"
+  | "INVALID_WIN_RATE"
+  | "WIN_RATE_CONFLICTS_WITH_MAX_WINS"
+  | "WIN_RATE_CONFLICTS_WITH_STREAK"
+  | "INVALID_STREAK"
+  | "INVALID_TAI_RANGE"
+  | "INVALID_ROOM"
+  | "INVALID_ROUTE"
+  | "ROOM_ENTRY_FAILED"
+  | "ROOM_UPGRADE_HAS_NO_MAX"
+  | "NO_LEGAL_ROUND_RESULT"
+  | "NOT_ENOUGH_SCRIPTS"
+  | "SCRIPT_VERIFICATION_FAILED";
+```
+
+错误必须包含可读信息。
+
+示例：
 
 ```text
-如果：
-
-当前胜局数
-+ 本局是否为胜
-+ 剩余局数最多可安排胜局数
-< 有效最低胜局数
-
-则当前候选结果无效。
+50局按最低胜局占比需要至少40胜，
+但最多胜局仅允许35。
 ```
 
-该前瞻校验可以避免高胜局占比在终局阶段突然无解。
+```text
+50局需要至少50胜，
+但最大连胜4最多只能安排40胜。
+```
 
-## 7. 约束优先级
+```text
+第12局进入中级馆至少需要25,000，
+当前余额只有20,000。
+```
+
+## 19. 硬约束优先级
 
 从高到低：
 
-1. 配置合法性。
-2. 房间准入和余额安全。
-3. 剧本实际局数。
-4. 最少/最多胜局与最低胜局占比。
-5. 最大连胜、最大连败、最大连平。
-6. 台数最低 1 及台数范围。
-7. 结算倍率和服务费。
-8. 终局水位目标。
-9. 系统局概率与衰减。
+1. 输入配置合法。
+2. 房间准入和余额合法。
+3. 实际剧本局数。
+4. 最低/最高胜局和最低胜局占比。
+5. 最大连胜、连败和连平。
+6. 台数至少为 1 及台数范围。
+7. 结算、倍率和服务费正确。
+8. 终局水位尽量接近目标。
+9. 系统局触发概率。
 10. 普通局随机性。
-11. 剧本之间的差异性。
+11. 多套剧本差异性。
 
-说明：
+任何低优先级规则都不能突破高优先级硬约束。
 
-- 终局目标不能突破胜局占比、连局、房间或台数硬约束。
-- 系统局方向不能突破硬约束。
-- 当硬约束与水位目标冲突时，系统保留硬约束，并返回最接近水位结果。
+例如：
 
-## 8. 输出要求
+- 为了达到 RTP，不能突破最大连胜。
+- 为了满足系统局方向，不能让余额无法进入下一房间。
+- 为了达到固定净输赢，不能生成 0 台。
+- 为了保持目标值，终局收敛不能堆积平局。
 
-## 8.1 方案级摘要
+## 20. 必测用例
 
-每套方案至少展示：
+## 20.1 50 局、80% 胜局占比
 
-- 方案编号。
-- 实际剧本局数。
-- 胜局要求范围。
-- 实际胜、负、平局数。
-- 最高余额。
-- 总台数。
-- 实际 RTP。
-- 水位 RTP 或水位净输赢。
-- 终局目标偏差。
-- 实际净输赢。
-- 系统局数量。
-- 终局收敛局数量。
-- 期末余额。
-- 余额走势图。
-
-## 8.2 单局字段
-
-每局至少输出：
-
-```json
-{
-  "index": 1,
-  "room": "新手館",
-  "opening": 2000,
-  "buyIn": 2000,
-  "result": "贏",
-  "method": "點炮",
-  "methodText": "玩家點炮胡",
-  "tai": 2,
-  "score": 300,
-  "multiplier": 1,
-  "gross": 300,
-  "serviceFee": 15,
-  "actual": 285,
-  "ending": 2285,
-  "waterBefore": 1,
-  "waterAfter": null,
-  "systemRound": false,
-  "convergenceRound": false,
-  "systemTriggerProbability": 0,
-  "nextRoom": "新手館",
-  "nextOpening": 2285,
-  "transition": "留在本場"
-}
-```
-
-字段说明：
-
-- `waterBefore`、`waterAfter` 在 RTP 无分母且已有收入时可能为正无穷；JSON 序列化前应转为明确字符串或 `null`，并额外输出状态字段，避免语义不清。
-- `systemRound` 与 `convergenceRound` 不能同时为 `true`。
-- 平局的 `tai`、`multiplier` 应为 `null`，金额字段为 0。
-- `systemTriggerProbability` 建议统一输出 0～1 小数。
-
-## 8.3 导出
-
-支持：
-
-- 导出生成配置 JSON。
-- 导入生成配置 JSON。
-- 导出完整剧本 JSON。
-- 导出完整剧本 CSV。
-
-导出数据必须包含：
-
-- 所有用户配置。
-- 房间配置。
-- 方案级目标和偏差。
-- 所有逐局字段。
-
-## 9. 错误处理
-
-系统必须给出可行动的具体错误，不得只显示“没有合法顺序”。
-
-### 配置错误示例
+输入：
 
 ```text
-最低胜局占比必须为 0%～100%。
-最大连平填写时至少为 1；留空表示不限制。
-系统局最低触发概率不能高于初始触发概率。
-「新手馆」服务费必须为 1%～100%。
-```
-
-### 动线错误示例
-
-```text
-无法识别动线「未知馆10」，请使用已有房间名加局数。
-指定动线已有 60 局，超过最多剧本局数 50。
-第 12 局进入「中级馆」至少需要 25,000，但当前只有 20,000。
-```
-
-### 胜局冲突示例
-
-```text
-50 局按最低胜局占比需要至少 40 胜，但最多胜局仅允许 35。
-50 局需要至少 50 胜，但最大连胜 4 最多只能安排 40 胜。
-```
-
-### 生成数量错误示例
-
-```text
-只能找到 2 套，未达到要求的 3 套。
-请放宽剧本局数、胜局、连局、台数或动线限制。
-```
-
-### 目标不可精确命中
-
-目标不可精确命中不属于生成失败。系统应正常输出最接近方案，并显示：
-
-```text
-目标固定净输赢：-1,000
-实际水位净输赢：-900
-终局偏差：100
-```
-
-## 10. 数据模型建议
-
-### 10.1 配置
-
-```json
-{
-  "settings": {
-    "initial": 2000,
-    "seed": 20261217,
-    "minRounds": 20,
-    "maxRounds": 30,
-    "minWins": null,
-    "maxWins": null,
-    "minWinRate": null,
-    "routeMode": "fixed",
-    "room": "新手館",
-    "roomRoute": "",
-    "waterMode": "rtp",
-    "rtpTarget": 100,
-    "fixedWater": 0,
-    "waterFeeMode": "deduct",
-    "drawRate": 10,
-    "systemBaseRate": 80,
-    "systemDecay": 20,
-    "systemMinRate": 10,
-    "winTaiMin": 1,
-    "winTaiMax": 3,
-    "lossTaiMin": 3,
-    "lossTaiMax": 8,
-    "maxWinStreak": 4,
-    "maxLossStreak": 2,
-    "maxDrawStreak": null,
-    "scriptCount": 3,
-    "ronWinMulti": 1,
-    "tsumoWinMulti": 3,
-    "discardLossMulti": 1,
-    "tsumoLossMulti": 1
-  },
-  "rooms": []
-}
-```
-
-### 10.2 方案
-
-```json
-{
-  "id": 1,
-  "targetRounds": "20～30",
-  "targetWins": "8～25",
-  "waterMode": "rtp",
-  "waterTarget": "100%",
-  "targetDistance": 0,
-  "totals": {
-    "won": 5000,
-    "waterWon": 5000,
-    "lost": 5000,
-    "net": 0,
-    "waterNet": 0
-  },
-  "rounds": []
-}
-```
-
-## 11. 验收标准
-
-### 用例 1：最低胜局占比
-
-配置：
-
-```text
-剧本局数：50～50
-最低胜局占比：80%
+rounds.min = 50
+rounds.max = 50
+wins.minRatePercent = 80
 ```
 
 预期：
 
-- 每套剧本恰好 50 局。
-- 每套剧本胜局数大于等于 40。
-- 方案摘要显示胜局要求至少 40。
+- 每套剧本 50 局。
+- 每套至少 40 胜。
 
-### 用例 2：胜局占比与最大连胜冲突
+## 20.2 胜率与最大连胜冲突
 
-配置：
+输入：
 
 ```text
-剧本局数：50～50
-最低胜局占比：100%
-最大连胜：4
+实际局数 = 50
+最低胜局占比 = 100%
+最大连胜 = 4
 ```
 
 预期：
 
-- 生成失败。
-- 提示“需要至少 50 胜，但最大连胜 4 最多只能安排 40 胜”。
+- 返回失败。
+- 明确提示最多只能安排 40 胜。
 
-### 用例 3：最大连平
+## 20.3 最大连平
 
-配置：
+输入：
 
 ```text
-平局概率：100%
-最大连平：1
+平局概率 = 100%
+最大连平 = 1
 ```
 
 预期：
 
-- 任意方案连续平局不超过 1 局。
-- 当下一局不能继续平局时，系统从合法胜负结果中选择。
+- 任意剧本最大连续平局数不超过 1。
+- 无法继续平局时选择合法胜负结果。
 
-### 用例 4：终局收敛不堆积平局
+## 20.4 终局收敛不使用平局
 
-配置：
+输入：
 
 ```text
-目标 RTP：100%
-平局概率：10%
+RTP 目标 = 100%
+平局概率 = 10%
 ```
 
 预期：
 
-- 终局收敛区间优先使用胜负局。
-- 如果存在合法胜负候选，终局收敛局不得为平局。
-- 精确可达时最终水位 RTP 等于 100%。
+- 存在合法胜负候选时，所有收敛局均为胜局或负局。
+- 不通过连续平局维持目标。
 
-### 用例 5：服务费水位口径
+## 20.5 服务费水位口径
 
-已知：
+输入：
 
 ```text
-胜局毛收入：1000
-服务费：50
-玩家实际收入：950
+毛收入 = 1000
+服务费 = 50
 ```
 
 预期：
 
-- 扣除服务费模式：水位收入增加 950。
-- 不扣除服务费模式：水位收入增加 1000。
-- 两种模式下玩家余额都只增加 950。
+- 扣费水位口径：`waterWon += 950`。
+- 不扣费水位口径：`waterWon += 1000`。
+- 两种模式玩家余额都只增加 950。
 
-### 用例 6：固定净输赢目标
+## 20.6 固定净输赢目标
 
-配置：
+输入：
 
 ```text
-固定净输赢目标：-1000
+fixedNetTarget = -1000
 ```
 
 预期：
 
-- 系统优先输出最接近 -1000 的方案。
-- 精确可达时偏差为 0。
-- 只能达到 -900 时正常输出，并显示偏差 100。
+- 精确可达时，目标偏差为 0。
+- 最近只能达到 -900 时，正常返回并标记偏差 100。
 
-### 用例 7：指定动线不足
+## 20.7 指定动线不足
 
-配置：
+输入：
 
 ```text
-剧本局数：6
-指定动线：新手馆2，初级馆2
+实际剧本长度 = 6
+指定动线 = 新手馆2局 + 初级馆2局
 ```
 
 预期：
 
 - 前 2 局为新手馆。
 - 第 3～4 局为初级馆。
-- 第 5～6 局随机填充合法房间。
+- 第 5～6 局随机补充合法房间。
 
-### 用例 8：最大连胜、连败和连平
+## 20.8 连局限制
 
-配置：
+输入：
 
 ```text
-最大连胜：4
-最大连败：2
-最大连平：1
+最大连胜 = 4
+最大连败 = 2
+最大连平 = 1
 ```
 
 预期：
 
-- 任意方案最大连续胜局不超过 4。
-- 任意方案最大连续负局不超过 2。
-- 任意方案最大连续平局不超过 1。
-- 系统局和终局收敛同样遵守限制。
+- 所有剧本最大连胜不超过 4。
+- 最大连败不超过 2。
+- 最大连平不超过 1。
+- 系统局和收敛局同样满足。
 
-### 用例 9：台数最低值
+## 20.9 台数
 
 预期：
 
 - 所有胜负局台数大于等于 1。
+- 不出现 0 台。
 - 平局台数为 `null`。
-- 配置 0 台时阻止生成并提示错误。
 
-### 用例 10：生成套数
+## 20.10 生成数量
 
-配置：
+输入：
 
 ```text
-生成剧本数：5
+scriptCount = 5
 ```
 
 预期：
 
 - 成功时返回 5 套不同剧本。
-- 不足 5 套时不输出部分结果，并明确显示找到的数量和冲突原因。
+- 只能找到 3 套时整体失败，并返回具体原因。
 
-## 12. 非功能要求
+## 21. 开发完成标准
 
-### 正确性
+满足以下条件视为核心生成引擎开发完成：
 
-- 所有导出结果必须再次通过独立验算函数。
-- 生成函数和验算函数不应共享同一套状态变量，避免同源错误。
-- 金额统一使用整数，服务费统一使用四舍五入。
-
-### 性能
-
-- 研发应对 100 局、20 套剧本的极端配置进行性能测试。
-- 候选生成应支持提前剪枝，避免先生成完整剧本再发现胜局或连局无解。
-- 前端运行时不得长时间阻塞界面；必要时使用 Web Worker 或服务端任务。
-
-### 可复现性
-
-- 相同版本、相同配置、相同房间顺序和相同随机种子应生成相同结果。
-- 导出结果应包含算法版本号。
-
-### 数据安全
-
-- 本地版配置仅保存在浏览器本地。
-- 不上传玩家账号、真实牌局或个人信息。
-
-### 兼容性
-
-- 支持现代桌面浏览器。
-- JSON 导入时应合并新增默认字段，兼容旧版本配置。
-- 房间新增字段应提供默认值，避免旧配置导入后出现 `undefined`。
-
-## 13. 推荐的研发模块拆分
-
-1. `ConfigValidator`
-   - 校验字段范围和跨字段冲突。
-
-2. `RouteParser`
-   - 解析固定、指定和随机动线。
-
-3. `RoomTransitionEngine`
-   - 处理升场、降场、带入及准入。
-
-4. `SettlementEngine`
-   - 计算台数、倍率、服务费和余额。
-
-5. `WaterLevelEngine`
-   - 计算 RTP、固定净输赢、偏离方向和偏离强度。
-
-6. `SystemRoundEngine`
-   - 计算触发概率、概率衰减及定向结果。
-
-7. `ConstraintEngine`
-   - 管理胜局占比、最多胜局及连胜/连败/连平。
-
-8. `ConvergenceEngine`
-   - 在终局阶段选择最小目标偏差候选。
-
-9. `CandidateGenerator`
-   - 批量生成、剪枝和去重。
-
-10. `ScriptRanker`
-    - 按目标偏差和重复度排序。
-
-11. `ScriptVerifier`
-    - 独立复算整套剧本。
-
-12. `Exporter`
-    - 输出配置、JSON 和 CSV。
-
-## 14. 上线前检查清单
-
-- 所有数值字段均有范围校验。
-- 所有空白限制字段均按“不限制”解释。
-- 台数永远不为 0。
-- 服务费只从胜局扣除。
-- 玩家余额与水位收入使用正确口径。
-- 指定动线不足时能够随机补齐。
-- 升场、降场和固定房间余额规则正确。
-- 胜局占比根据实际局数动态换算。
-- 最大连胜、连败、连平全部通过验算。
-- 系统局概率按偏离程度和衰减配置计算。
-- 跨越目标水位后重置衰减。
-- 终局收敛不堆积平局。
-- 最终水位偏差在方案摘要中可见。
-- 不可精确命中时返回最接近方案。
-- 条件无解时给出具体原因。
-- 导出 JSON 和 CSV 与页面展示一致。
-- 相同随机种子可以复现。
-
-## 15. 风险与处理建议
-
-### 风险 1：高胜局占比与低 RTP 冲突
-
-高胜局占比可能要求大量小胜和少量大负，导致终局无法达到 RTP 目标。
-
-处理：
-
-- 胜局占比属于硬约束。
-- RTP 属于优化目标。
-- 系统返回最接近结果并显示偏差。
-
-### 风险 2：最大连胜导致胜局占比不可实现
-
-处理：
-
-- 在生成前计算理论最大胜局数。
-- 无解时立即提示，不进入大规模随机搜索。
-
-### 风险 3：固定净输赢目标不可由离散金额组成
-
-处理：
-
-- 扩大台数和胡法候选。
-- 使用终局收敛和候选池排序。
-- 仍不可达时返回最近值，不伪造精确结果。
-
-### 风险 4：随机动线频繁生成无效路线
-
-处理：
-
-- 随机选房前先基于余额和房间上下限过滤。
-- 对升入无上限房间等不合法情况提前排除。
-
-### 风险 5：平局被算法滥用于保持目标
-
-处理：
-
-- 终局收敛排除平局。
-- 仅在所有合法胜负候选都不存在时允许平局兜底。
-- 最大连平继续作为硬约束。
-
-### 风险 6：随机性与可复现性冲突
-
-处理：
-
-- 使用显式随机种子。
-- 需要新结果时由用户点击“刷新种子”。
-- 不在底层偷偷叠加时间戳。
+- `generateScripts` 不依赖界面或运行环境。
+- 所有输入和输出均可序列化。
+- 相同种子可以复现。
+- 每套剧本通过独立验算器。
+- 支持 RTP 与固定净输赢两种水位。
+- 支持水位是否扣除服务费。
+- 支持系统局概率衰减和跨水位重置。
+- 支持固定、指定和随机动线。
+- 支持最低胜局占比。
+- 支持最大连胜、连败和连平。
+- 支持终局收敛。
+- 收敛阶段不堆积平局。
+- 无法精确达到目标时返回最近结果和偏差。
+- 无解时返回具体、可行动的错误。
