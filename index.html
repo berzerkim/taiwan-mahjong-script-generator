@@ -438,7 +438,7 @@
               <input id="systemMinRate" data-setting="systemMinRate" type="number" min="0" max="100" step="0.1" />
             </div>
           </div>
-          <p class="field-help">偏離水位越遠，越容易觸發系統局。每觸發一次按百分點衰減；跨過目標水位時恢復初始概率。未觸發時為普通局：扣除平局概率後，勝負各 50%。劇本最後約 20% 局數會進入終局收斂，優先選擇最接近目標的合法結果與台數。</p>
+          <p class="field-help">偏離水位越遠，越容易觸發系統局。每觸發一次按百分點衰減；跨過目標水位時恢復初始概率。未觸發時為普通局：扣除平局概率後，勝負各 50%。劇本最後約 20% 局數會進入終局收斂，只使用合法勝負局逼近目標；僅在勝負局全部不可用時才以平局兜底。</p>
         </div>
 
         <div class="form-section">
@@ -1191,7 +1191,13 @@
         const convergenceRound = index >= convergenceStart;
         let result, choice;
         if (convergenceRound) {
-          const ranked = [...groups.values()].flat()
+          const winLossCandidates = [...groups.entries()]
+            .filter(([candidateResult]) => candidateResult !== "平")
+            .flatMap(([, candidates]) => candidates);
+          const convergenceCandidates = winLossCandidates.length
+            ? winLossCandidates
+            : [...groups.values()].flat();
+          const ranked = convergenceCandidates
             .map(candidate => ({ candidate, distance: targetDistance(s, totalsAfterChoice(s, totals, candidate)), tie: rng() }))
             .sort((a, b) => a.distance - b.distance || a.tie - b.tie);
           const bestDistance = ranked[0].distance;
