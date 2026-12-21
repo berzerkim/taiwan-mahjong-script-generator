@@ -476,6 +476,10 @@
               <input id="maxLossStreak" data-setting="maxLossStreak" type="number" min="1" placeholder="留空＝不限" />
             </div>
             <div class="field">
+              <label for="maxDrawStreak">最大連平</label>
+              <input id="maxDrawStreak" data-setting="maxDrawStreak" type="number" min="1" placeholder="留空＝不限" />
+            </div>
+            <div class="field">
               <label for="scriptCount">生成劇本數</label>
               <input id="scriptCount" data-setting="scriptCount" type="number" min="1" max="20" />
             </div>
@@ -566,7 +570,7 @@
         initial: 2000, room: "新手館", routeMode: "fixed", roomRoute: "",
         minRounds: 20, maxRounds: 30, minWins: null, maxWins: null,
         winTaiMin: 1, winTaiMax: 3,
-        lossTaiMin: 3, lossTaiMax: 8, maxWinStreak: 4, maxLossStreak: 2,
+        lossTaiMin: 3, lossTaiMax: 8, maxWinStreak: 4, maxLossStreak: 2, maxDrawStreak: null,
         seed: 20261217, scriptCount: 3,
         waterMode: "rtp", rtpTarget: 100, fixedWater: 0, drawRate: 10,
         waterFeeMode: "deduct", systemBaseRate: 80, systemDecay: 20, systemMinRate: 10,
@@ -715,6 +719,7 @@
       if (s.lossTaiMin != null && s.lossTaiMax != null && s.lossTaiMax < s.lossTaiMin) errors.push("負局最大台不能小於最小台");
       if (s.maxWinStreak != null && s.maxWinStreak < 1) errors.push("最大連勝填寫時至少為 1；留空表示不限制");
       if (s.maxLossStreak != null && s.maxLossStreak < 1) errors.push("最大連敗填寫時至少為 1；留空表示不限制");
+      if (s.maxDrawStreak != null && s.maxDrawStreak < 1) errors.push("最大連平填寫時至少為 1；留空表示不限制");
       if (!["fixed", "specified", "random"].includes(s.routeMode)) errors.push("請選擇有效的動線模式");
       if (!["rtp", "fixed"].includes(s.waterMode)) errors.push("請選擇有效的水位模式");
       if (!["deduct", "ignore"].includes(s.waterFeeMode)) errors.push("請選擇有效的服務費水位口徑");
@@ -1111,7 +1116,7 @@
     function createControlledRounds(s, roomsByRound, style, rng) {
       let balance = s.initial;
       let winCount = 0, lossCount = 0, drawCount = 0;
-      let lastResult = "", currentStreak = 0;
+      let lastResult = "", currentStreak = 0, currentDrawStreak = 0;
       let systemTriggerCount = 0;
       const totals = { won: 0, waterWon: 0, lost: 0, net: 0, waterNet: 0 };
       const rounds = [];
@@ -1136,6 +1141,7 @@
           if (result !== "贏" && winCount + remainingAfter < minWins) continue;
           if (result === "贏" && s.maxWinStreak != null && lastResult === "贏" && currentStreak >= s.maxWinStreak) continue;
           if (result === "輸" && s.maxLossStreak != null && lastResult === "輸" && currentStreak >= s.maxLossStreak) continue;
+          if (result === "平" && s.maxDrawStreak != null && currentDrawStreak >= s.maxDrawStreak) continue;
 
           const candidates = [];
           if (result === "平") {
@@ -1219,6 +1225,7 @@
           drawCount++;
         }
         Object.assign(totals, nextTotals);
+        currentDrawStreak = result === "平" ? currentDrawStreak + 1 : 0;
         currentStreak = result === "平" ? 0 : result === lastResult ? currentStreak + 1 : 1;
         lastResult = result === "平" ? "" : result;
         const afterWater = waterState(s, totals, room);
