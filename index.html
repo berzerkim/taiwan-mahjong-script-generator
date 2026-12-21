@@ -362,7 +362,12 @@
               <label for="maxWins">最多勝局</label>
               <input id="maxWins" data-setting="maxWins" type="number" min="0" max="100" placeholder="留空＝不限" />
             </div>
+            <div class="field">
+              <label for="minWinRate">最低勝局占比（%）</label>
+              <input id="minWinRate" data-setting="minWinRate" type="number" min="0" max="100" step="0.1" placeholder="留空＝不限" />
+            </div>
           </div>
+          <p class="field-help">最低勝局數取「最少勝局」與「實際劇本局數 × 最低勝局占比（向上取整）」兩者中的較大值。例如 50 局、80% 至少需要 40 勝。</p>
         </div>
 
         <div class="form-section">
@@ -568,7 +573,7 @@
     const DEFAULTS = {
       settings: {
         initial: 2000, room: "新手館", routeMode: "fixed", roomRoute: "",
-        minRounds: 20, maxRounds: 30, minWins: null, maxWins: null,
+        minRounds: 20, maxRounds: 30, minWins: null, maxWins: null, minWinRate: null,
         winTaiMin: 1, winTaiMax: 3,
         lossTaiMin: 3, lossTaiMax: 8, maxWinStreak: 4, maxLossStreak: 2, maxDrawStreak: null,
         seed: 20261217, scriptCount: 3,
@@ -711,6 +716,9 @@
       if (s.minWins != null && s.maxWins != null && s.maxWins < s.minWins) {
         errors.push("最多勝局不能小於最少勝局");
       }
+      if (s.minWinRate != null && (s.minWinRate < 0 || s.minWinRate > 100)) {
+        errors.push("最低勝局占比必須為 0%～100%；留空表示不限制");
+      }
       if (s.winTaiMin != null && s.winTaiMin < 1) errors.push("勝局最小台不能小於 1");
       if (s.winTaiMax != null && s.winTaiMax < 1) errors.push("勝局最大台不能小於 1");
       if (s.winTaiMin != null && s.winTaiMax != null && s.winTaiMax < s.winTaiMin) errors.push("勝局最大台不能小於最小台");
@@ -752,6 +760,25 @@
         max = Math.max(max, current);
       });
       return max;
+    }
+
+    function effectiveMinWins(s, rounds) {
+      const rateMinimum = s.minWinRate == null ? 0 : Math.ceil(rounds * s.minWinRate / 100);
+      return Math.max(s.minWins ?? 0, rateMinimum);
+    }
+
+    function maxFutureWins(rounds, currentWinStreak, maxWinStreak) {
+      if (maxWinStreak == null) return rounds;
+      let wins = 0, run = currentWinStreak;
+      for (let index = 0; index < rounds; index++) {
+        if (run < maxWinStreak) {
+          wins++;
+          run++;
+        } else {
+          run = 0;
+        }
+      }
+      return wins;
     }
 
     function scheduleScore(schedule, style) {
@@ -1132,16 +1159,18 @@
         }
 
         const remainingAfter = roomsByRound.length - index - 1;
-        const minWins = s.minWins ?? 0;
+        const minWins = effectiveMinWins(s, roomsByRound.length);
         const maxWins = Math.min(s.maxWins ?? roomsByRound.length, roomsByRound.length);
         const groups = new Map();
         const results = ["贏", "輸", "平"];
         for (const result of results) {
           if (result === "贏" && winCount >= maxWins) continue;
-          if (result !== "贏" && winCount + remainingAfter < minWins) continue;
           if (result === "贏" && s.maxWinStreak != null && lastResult === "贏" && currentStreak >= s.maxWinStreak) continue;
           if (result === "輸" && s.maxLossStreak != null && lastResult === "輸" && currentStreak >= s.maxLossStreak) continue;
           if (result === "平" && s.maxDrawStreak != null && currentDrawStreak >= s.maxDrawStreak) continue;
+          const winsAfter = winCount + (result === "贏" ? 1 : 0);
+          const winStreakAfter = result === "贏" ? (lastResult === "贏" ? currentStreak + 1 : 1) : 0;
+          if (winsAfter + maxFutureWins(remainingAfter, winStreakAfter, s.maxWinStreak) < minWins) continue;
 
           const candidates = [];
           if (result === "平") {
@@ -1251,7 +1280,7 @@
         });
         balance = choice.transition.opening;
       }
-      if (winCount < (s.minWins ?? 0) || winCount > (s.maxWins ?? rounds.length)) {
+      if (winCount < effectiveMinWins(s, rounds.length) || winCount > (s.maxWins ?? rounds.length)) {
         return { error: `實際勝局 ${winCount} 不在要求範圍內` };
       }
       return { rounds, totals };
@@ -1285,8 +1314,18 @@
       while (variants.length < candidateTarget && attempts < Math.max(2400, candidateTarget * 40)) {
         const candidateRounds = roundChoices[Math.floor(rng() * roundChoices.length)];
         attempts++;
-        if ((s.minWins ?? 0) > candidateRounds) {
-          reasons.add(`${candidateRounds} 局不可能包含至少 ${s.minWins} 場勝局`);
+        const requiredWins = effectiveMinWins(s, candidateRounds);
+        if (requiredWins > candidateRounds) {
+          reasons.add(`${candidateRounds} 局不可能包含至少 ${requiredWins} 場勝局`);
+          continue;
+        }
+        if (s.maxWins != null && requiredWins > s.maxWins) {
+          reasons.add(`${candidateRounds} 局按最低勝局占比需要至少 ${requiredWins} 勝，但最多勝局僅允許 ${s.maxWins}`);
+          continue;
+        }
+        const streakLimitedWins = maxFutureWins(candidateRounds, 0, s.maxWinStreak);
+        if (requiredWins > streakLimitedWins) {
+          reasons.add(`${candidateRounds} 局需要至少 ${requiredWins} 勝，但最大連勝 ${s.maxWinStreak} 最多只能安排 ${streakLimitedWins} 勝`);
           continue;
         }
         const style = styles[variants.length % styles.length];
@@ -1302,7 +1341,7 @@
         variants.push({
           id: variants.length + 1, style,
           targetRounds: `${s.minRounds ?? "不限"}～${s.maxRounds ?? "不限"}`,
-          targetWins: `${s.minWins ?? "不限"}～${s.maxWins ?? "不限"}`,
+          targetWins: `${requiredWins}～${s.maxWins ?? candidateRounds}`,
           waterMode: s.waterMode,
           waterTarget: s.waterMode === "rtp" ? `${s.rtpTarget}%` : s.fixedWater,
           targetDistance: targetDistance(s, created.totals),
@@ -1383,6 +1422,7 @@
               <div class="metrics">
                 <span class="metric">期望 <b>${variant.targetRounds}</b> / 實際 <b>${rounds.length}</b> 局</span>
                 <span class="metric"><b>${wins}</b> 勝 / <b>${losses}</b> 負 / <b>${draws}</b> 平</span>
+                <span class="metric">勝局要求 <b>${variant.targetWins}</b></span>
                 <span class="metric">最高餘額 <b>${money(maxBalance)}</b></span>
                 <span class="metric">總台數 <b>${totalTais}</b></span>
                 <span class="metric">實際 RTP <b>${actualRtp}</b></span>
