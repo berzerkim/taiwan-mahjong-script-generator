@@ -466,11 +466,15 @@
               <input id="maxDrawStreak" data-setting="maxDrawStreak" type="number" min="1" placeholder="留空＝不限" />
             </div>
             <div class="field">
+              <label for="noLossRounds">前 X 局不輸</label>
+              <input id="noLossRounds" data-setting="noLossRounds" type="number" min="0" max="100" step="1" placeholder="留空或 0＝不啟用" />
+            </div>
+            <div class="field">
               <label for="scriptCount">生成劇本數</label>
               <input id="scriptCount" data-setting="scriptCount" type="number" min="1" max="20" />
             </div>
           </div>
-          <p class="field-help">限制欄位留空表示不限。平局會打斷連勝與連敗。每次可生成 1～20 套劇本。</p>
+          <p class="field-help">「前 X 局不輸」期間只會生成勝局或平局；留空或填 0 表示不啟用。其他限制欄位留空表示不限。平局會打斷連勝與連敗。每次可生成 1～20 套劇本。</p>
         </div>
 
         <div class="form-section">
@@ -562,6 +566,7 @@
         minRounds: 20, maxRounds: 30, minWins: null, maxWins: null, minWinRate: null,
         winTaiMin: 1, winTaiMax: 3,
         lossTaiMin: 3, lossTaiMax: 8, maxWinStreak: 4, maxLossStreak: 2, maxDrawStreak: null,
+        noLossRounds: null,
         seed: 20261217, scriptCount: 3,
         waterMode: "rtp", rtpTarget: 100, fixedWater: 0, drawRate: 10,
         waterFeeMode: "deduct",
@@ -715,6 +720,9 @@
       if (s.maxWinStreak != null && s.maxWinStreak < 1) errors.push("最大連勝填寫時至少為 1；留空表示不限制");
       if (s.maxLossStreak != null && s.maxLossStreak < 1) errors.push("最大連敗填寫時至少為 1；留空表示不限制");
       if (s.maxDrawStreak != null && s.maxDrawStreak < 1) errors.push("最大連平填寫時至少為 1；留空表示不限制");
+      if (s.noLossRounds != null && (!Number.isInteger(s.noLossRounds) || s.noLossRounds < 0 || s.noLossRounds > 100)) {
+        errors.push("前 X 局不輸必須為 0～100 的整數；留空或填 0 表示不啟用");
+      }
       if (!["fixed", "specified", "random"].includes(s.routeMode)) errors.push("請選擇有效的動線模式");
       if (!["rtp", "fixed"].includes(s.waterMode)) errors.push("請選擇有效的水位模式");
       if (!["deduct", "ignore"].includes(s.waterFeeMode)) errors.push("請選擇有效的服務費水位口徑");
@@ -1154,6 +1162,7 @@
         const results = ["贏", "輸", "平"];
         for (const result of results) {
           if (result === "贏" && winCount >= maxWins) continue;
+          if (result === "輸" && index < (s.noLossRounds ?? 0)) continue;
           if (result === "贏" && s.maxWinStreak != null && lastResult === "贏" && currentStreak >= s.maxWinStreak) continue;
           if (result === "輸" && s.maxLossStreak != null && lastResult === "輸" && currentStreak >= s.maxLossStreak) continue;
           if (result === "平" && s.maxDrawStreak != null && currentDrawStreak >= s.maxDrawStreak) continue;
@@ -1203,6 +1212,9 @@
           if (candidates.length) groups.set(result, candidates);
         }
         if (!groups.size) {
+          if (index < (s.noLossRounds ?? 0)) {
+            return { error: `第 ${index + 1} 局仍在「前 ${s.noLossRounds} 局不輸」保護期，但勝局與平局都不符合其他限制；請縮短保護局數，或放寬勝局、最大連勝、最大連平及台數限制` };
+          }
           return { error: `第 ${index + 1} 局沒有合法結果；請放寬勝局、連勝連敗或台數限制，或調整動線` };
         }
 
@@ -1394,6 +1406,7 @@
               <div class="metrics">
                 <span class="metric">期望 <b>${variant.targetRounds}</b> / 實際 <b>${rounds.length}</b> 局</span>
                 <span class="metric"><b>${wins}</b> 勝 / <b>${losses}</b> 負 / <b>${draws}</b> 平</span>
+                ${state.settings.noLossRounds > 0 ? `<span class="metric">前 <b>${Math.min(state.settings.noLossRounds, rounds.length)}</b> 局不輸</span>` : ""}
                 <span class="metric">勝局要求 <b>${variant.targetWins}</b></span>
                 <span class="metric">最高餘額 <b>${money(maxBalance)}</b></span>
                 <span class="metric">總台數 <b>${totalTais}</b></span>
