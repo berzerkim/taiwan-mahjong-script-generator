@@ -1283,6 +1283,26 @@
       const errors = validate(s, room, routePreview);
       if (errors.length) return showError(errors.join("；"));
 
+      if (s.minRounds != null && s.minRounds === s.maxRounds) {
+        const fixedRounds = s.minRounds;
+        const rateWins = s.minWinRate == null ? 0 : Math.ceil(fixedRounds * s.minWinRate / 100);
+        if (s.maxWins != null && rateWins > s.maxWins) {
+          const safeRate = Math.floor(s.maxWins / fixedRounds * 1000) / 10;
+          return showError(
+            `你要求 ${fixedRounds} 局最多 ${s.maxWins} 勝，但最低勝局占比 ${s.minWinRate}% 會要求至少 ${rateWins} 勝。` +
+            `請清空「最低勝局占比」，或將它設為不高於 ${safeRate}%`
+          );
+        }
+        const requiredWins = effectiveMinWins(s, fixedRounds);
+        const streakCapacity = maxFutureWins(fixedRounds, 0, s.maxWinStreak);
+        if (requiredWins > streakCapacity) {
+          return showError(
+            `你要求 ${fixedRounds} 局至少 ${requiredWins} 勝，但最大連勝 ${s.maxWinStreak} 最多只能安排 ${streakCapacity} 勝。` +
+            `請將「最大連勝」提高到至少 2，或留空表示不限制`
+          );
+        }
+      }
+
       const rng = mulberry32((s.seed + Date.now()) >>> 0);
       const usedScripts = new Set();
       const variants = [];
