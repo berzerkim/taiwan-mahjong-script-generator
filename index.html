@@ -1234,7 +1234,9 @@
             .map(candidate => ({ candidate, distance: targetDistance(s, totalsAfterChoice(s, totals, candidate)), tie: rng() }))
             .sort((a, b) => a.distance - b.distance || a.tie - b.tie);
           const bestDistance = ranked[0].distance;
-          const best = ranked.filter(item => Math.abs(item.distance - bestDistance) < .000001);
+          const best = Number.isFinite(bestDistance)
+            ? ranked.filter(item => Math.abs(item.distance - bestDistance) < .000001)
+            : ranked.filter(item => item.distance === bestDistance);
           choice = best[Math.floor(rng() * best.length)].candidate;
           result = choice.result;
         } else {
