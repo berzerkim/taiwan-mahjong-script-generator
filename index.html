@@ -1316,7 +1316,7 @@
         { length: effectiveMaxRounds - effectiveMinRounds + 1 },
         (_, i) => effectiveMinRounds + i
       );
-      const candidateTarget = Math.min(400, Math.max(150, s.scriptCount * 20));
+      const candidateTarget = Math.min(600, Math.max(400, s.scriptCount * 30));
       let attempts = 0;
 
       while (variants.length < candidateTarget && attempts < Math.max(2400, candidateTarget * 40)) {
@@ -1366,7 +1366,18 @@
         a.targetDistance - b.targetDistance ||
         taiRepetitionPenalty(a.rounds) - taiRepetitionPenalty(b.rounds)
       );
-      generated = variants.slice(0, s.scriptCount).map((variant, index) => ({ ...variant, id: index + 1 }));
+      const exactVariants = variants.filter(variant => variant.targetDistance <= .0000001);
+      if (exactVariants.length < s.scriptCount) {
+        const nearest = variants[0];
+        const nearestValue = s.waterMode === "rtp"
+          ? `RTP 偏差 ${distanceText(s, nearest.targetDistance)}`
+          : `淨輸贏 ${nearest.totals.waterNet > 0 ? "+" : ""}${money(nearest.totals.waterNet)}，距離目標仍差 ${money(nearest.targetDistance)}`;
+        return showError(
+          `目前配置無法生成零偏差方案；最接近的結果為${nearestValue}。` +
+          `工具已停止輸出有偏差的劇本，請調整台數、倍率、服務費、勝負局數或房間分數`
+        );
+      }
+      generated = exactVariants.slice(0, s.scriptCount).map((variant, index) => ({ ...variant, id: index + 1 }));
       renderResults();
       const usedRounds = [...new Set(generated.map(v => v.rounds.length))].join("、");
       const waterText = s.waterMode === "rtp" ? `RTP ${s.rtpTarget}%` : `淨輸贏 ${money(s.fixedWater)}`;
