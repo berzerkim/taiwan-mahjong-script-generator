@@ -424,26 +424,7 @@
               </select>
             </div>
           </div>
-          <p class="field-help">RTP＝水位收入 ÷ 累計實際輸掉金額。玩家實際餘額始終會扣服務費；此選項只改變水位收入的統計口徑。</p>
-        </div>
-
-        <div class="form-section">
-          <p class="section-label">系統局觸發衰減</p>
-          <div class="fields">
-            <div class="field">
-              <label for="systemBaseRate">初始觸發概率（%）</label>
-              <input id="systemBaseRate" data-setting="systemBaseRate" type="number" min="0" max="100" step="0.1" />
-            </div>
-            <div class="field">
-              <label for="systemDecay">每次衰減（百分點）</label>
-              <input id="systemDecay" data-setting="systemDecay" type="number" min="0" max="100" step="0.1" />
-            </div>
-            <div class="field">
-              <label for="systemMinRate">最低觸發概率（%）</label>
-              <input id="systemMinRate" data-setting="systemMinRate" type="number" min="0" max="100" step="0.1" />
-            </div>
-          </div>
-          <p class="field-help">偏離水位越遠，越容易觸發系統局。每觸發一次按百分點衰減；跨過目標水位時恢復初始概率。未觸發時為普通局：扣除平局概率後，勝負各 50%。劇本最後約 20% 局數會進入終局收斂，只使用合法勝負局逼近目標；僅在勝負局全部不可用時才以平局兜底。</p>
+          <p class="field-help">RTP＝水位收入 ÷ 累計實際輸掉金額。生成器會直接依目前水位分配勝負：高於目標時提高負局概率，低於目標時提高勝局概率；最後約 20% 局數直接收斂到目標。玩家實際餘額始終會扣服務費。</p>
         </div>
 
         <div class="form-section">
@@ -583,7 +564,7 @@
         lossTaiMin: 3, lossTaiMax: 8, maxWinStreak: 4, maxLossStreak: 2, maxDrawStreak: null,
         seed: 20261217, scriptCount: 3,
         waterMode: "rtp", rtpTarget: 100, fixedWater: 0, drawRate: 10,
-        waterFeeMode: "deduct", systemBaseRate: 80, systemDecay: 20, systemMinRate: 10,
+        waterFeeMode: "deduct",
         ronWinMulti: 1, tsumoWinMulti: 3, discardLossMulti: 1, tsumoLossMulti: 1,
         doorDiceTripleRate: 0
       },
@@ -741,10 +722,6 @@
       if (s.waterMode === "fixed" && s.fixedWater == null) errors.push("固定淨輸贏水位不能留空");
       if (s.drawRate == null || s.drawRate < 0 || s.drawRate > 100) errors.push("平局概率必須為 0～100%");
       if (s.doorDiceTripleRate == null || s.doorDiceTripleRate < 0 || s.doorDiceTripleRate > 100) errors.push("门骰加倍概率必須為 0～100%");
-      if (s.systemBaseRate == null || s.systemBaseRate < 0 || s.systemBaseRate > 100) errors.push("系統局初始觸發概率必須為 0～100%");
-      if (s.systemDecay == null || s.systemDecay < 0 || s.systemDecay > 100) errors.push("系統局每次衰減必須為 0～100 個百分點");
-      if (s.systemMinRate == null || s.systemMinRate < 0 || s.systemMinRate > 100) errors.push("系統局最低觸發概率必須為 0～100%");
-      if (s.systemMinRate > s.systemBaseRate) errors.push("系統局最低觸發概率不能高於初始觸發概率");
       if (s.scriptCount == null || !Number.isInteger(s.scriptCount) || s.scriptCount < 1 || s.scriptCount > 20) {
         errors.push("生成劇本數必須為 1～20 的整數");
       }
@@ -1086,9 +1063,14 @@
       return { value: totals.waterNet, target, side: Math.sign(deviation), intensity: clamp(Math.abs(deviation), 0, 1) };
     }
 
-    function normalProbabilities(s) {
+    function waterResultProbabilities(s, water) {
       const draw = s.drawRate / 100;
-      return { "贏": (1 - draw) / 2, "輸": (1 - draw) / 2, "平": draw };
+      const lossShare = clamp(.5 + .45 * water.side * water.intensity, .05, .95);
+      return {
+        "贏": (1 - draw) * (1 - lossShare),
+        "輸": (1 - draw) * lossShare,
+        "平": draw
+      };
     }
 
     function totalsAfterChoice(s, totals, choice) {
@@ -1147,11 +1129,10 @@
       return result === "贏" ? "result-win" : result === "輸" ? "result-loss" : "";
     }
 
-    function createControlledRounds(s, roomsByRound, style, rng) {
+    function createControlledRounds(s, roomsByRound, rng) {
       let balance = s.initial;
       let winCount = 0, lossCount = 0, drawCount = 0;
       let lastResult = "", currentStreak = 0, currentDrawStreak = 0;
-      let systemTriggerCount = 0;
       const totals = { won: 0, waterWon: 0, lost: 0, net: 0, waterNet: 0 };
       const rounds = [];
       const autoCap = automaticTaiCap(s, roomsByRound);
@@ -1226,13 +1207,7 @@
         }
 
         const beforeWater = waterState(s, totals, room);
-        const decayedRate = Math.max(s.systemMinRate, s.systemBaseRate - systemTriggerCount * s.systemDecay);
-        const triggerProbability = beforeWater.side === 0
-          ? 0
-          : clamp(Math.max(s.systemMinRate, decayedRate * beforeWater.intensity), 0, 100) / 100;
-        const systemResult = beforeWater.side > 0 ? "輸" : "贏";
-        let systemRound = beforeWater.side !== 0 && groups.has(systemResult) && rng() < triggerProbability;
-        const probabilities = normalProbabilities(s);
+        const probabilities = waterResultProbabilities(s, beforeWater);
         const convergenceStart = roomsByRound.length - Math.max(3, Math.ceil(roomsByRound.length * .2));
         const convergenceRound = index >= convergenceStart;
         let result, choice;
@@ -1250,9 +1225,8 @@
           const best = ranked.filter(item => Math.abs(item.distance - bestDistance) < .000001);
           choice = best[Math.floor(rng() * best.length)].candidate;
           result = choice.result;
-          systemRound = false;
         } else {
-          result = systemRound ? systemResult : weightedResult(groups, probabilities, rng);
+          result = weightedResult(groups, probabilities, rng);
           const options = groups.get(result);
           choice = options[Math.floor(rng() * Math.min(options.length, 24))];
         }
@@ -1269,9 +1243,6 @@
         currentStreak = result === "平" ? 0 : result === lastResult ? currentStreak + 1 : 1;
         lastResult = result === "平" ? "" : result;
         const afterWater = waterState(s, totals, room);
-        const crossedTarget = beforeWater.side !== 0 && afterWater.side !== beforeWater.side;
-        if (crossedTarget) systemTriggerCount = 0;
-        else if (systemRound) systemTriggerCount++;
         rounds.push({
           index: index + 1, room: room.name, opening, buyIn,
           ...choice,
@@ -1280,14 +1251,7 @@
           nextRoom: nextRoom?.name || "劇本期結束",
           winCount, lossCount, drawCount,
           waterBefore: beforeWater.value,
-          waterAfter: afterWater.value,
-          systemRound,
-          convergenceRound,
-          systemTriggerProbability: triggerProbability,
-          systemTriggerCount,
-          controlWinProbability: probabilities["贏"],
-          controlLossProbability: probabilities["輸"],
-          controlDrawProbability: probabilities["平"]
+          waterAfter: afterWater.value
         });
         balance = choice.transition.opening;
       }
@@ -1306,7 +1270,6 @@
       if (errors.length) return showError(errors.join("；"));
 
       const rng = mulberry32((s.seed + Date.now()) >>> 0);
-      const styles = ["水位調控 A", "水位調控 B", "水位調控 C"];
       const usedScripts = new Set();
       const variants = [];
       const reasons = new Set();
@@ -1339,10 +1302,9 @@
           reasons.add(`${candidateRounds} 局需要至少 ${requiredWins} 勝，但最大連勝 ${s.maxWinStreak} 最多只能安排 ${streakLimitedWins} 勝`);
           continue;
         }
-        const style = styles[variants.length % styles.length];
         const route = createRoute(s, candidateRounds, rng, routePreview);
         if (route.error) { reasons.add(route.error); continue; }
-        const created = createControlledRounds(s, route.rooms, style, rng);
+        const created = createControlledRounds(s, route.rooms, rng);
         if (created.error) { reasons.add(created.error); continue; }
         const scriptKey = created.rounds.map(round =>
           `${round.room}-${round.result}-${round.method}-${round.tai ?? "-"}-${round.doorDiceTriggered ? 1 : 0}`
@@ -1350,7 +1312,7 @@
         if (usedScripts.has(scriptKey)) continue;
         usedScripts.add(scriptKey);
         variants.push({
-          id: variants.length + 1, style,
+          id: variants.length + 1,
           targetRounds: `${s.minRounds ?? "不限"}～${s.maxRounds ?? "不限"}`,
           targetWins: `${requiredWins}～${s.maxWins ?? candidateRounds}`,
           waterMode: s.waterMode,
@@ -1424,13 +1386,11 @@
         const waterRtp = variant.totals.lost > 0
           ? `${(variant.totals.waterWon / variant.totals.lost * 100).toFixed(1)}%`
           : variant.totals.waterWon > 0 ? "∞" : "—";
-        const systemRounds = rounds.filter(round => round.systemRound).length;
-        const convergenceRounds = rounds.filter(round => round.convergenceRound).length;
         const doorDiceRounds = rounds.filter(round => round.doorDiceTriggered).length;
         return `<article class="panel variant">
           <div class="variant-head">
             <div>
-              <div class="variant-title"><h3>方案 ${variant.id}</h3><span>${variant.style}</span></div>
+              <div class="variant-title"><h3>方案 ${variant.id}</h3></div>
               <div class="metrics">
                 <span class="metric">期望 <b>${variant.targetRounds}</b> / 實際 <b>${rounds.length}</b> 局</span>
                 <span class="metric"><b>${wins}</b> 勝 / <b>${losses}</b> 負 / <b>${draws}</b> 平</span>
@@ -1441,7 +1401,6 @@
                 <span class="metric">${variant.waterMode === "rtp" ? "水位 RTP" : "水位淨輸贏"} <b>${variant.waterMode === "rtp" ? waterRtp : `${variant.totals.waterNet > 0 ? "+" : ""}${money(variant.totals.waterNet)}`}</b></span>
                 <span class="metric">終局偏差 <b>${distanceText(state.settings, variant.targetDistance)}</b></span>
                 <span class="metric">淨輸贏 <b>${variant.totals.net > 0 ? "+" : ""}${money(variant.totals.net)}</b></span>
-                <span class="metric">系統局 <b>${systemRounds}</b> / 收斂局 <b>${convergenceRounds}</b></span>
                 <span class="metric">门骰加倍 <b>${doorDiceRounds}</b> 局</span>
                 <span class="metric">期末餘額 <b>${money(rounds.at(-1).ending)}</b></span>
               </div>
@@ -1451,13 +1410,11 @@
           <div class="table-wrap">
             <table>
               <thead><tr>
-                <th>局</th><th>局型</th><th>觸發率</th><th>房間</th><th>開局餘額</th><th>本局帶入</th><th>結果</th><th>胡法/輸法</th><th>台數</th>
+                <th>局</th><th>房間</th><th>開局餘額</th><th>本局帶入</th><th>結果</th><th>胡法/輸法</th><th>台數</th>
                 <th>原始單局分</th><th>门骰加倍</th><th>結算單局分</th><th>倍率</th><th>毛額</th><th>服務費</th><th>實際變動</th><th>水位</th><th>結算後</th><th>下局房間</th><th>場次轉換</th>
               </tr></thead>
               <tbody>${rounds.map(r => `<tr>
                 <td>${r.index}</td>
-                <td>${r.convergenceRound ? "終局收斂" : r.systemRound ? "系統局" : "普通局"}</td>
-                <td>${r.convergenceRound ? "目標優先" : `${(r.systemTriggerProbability * 100).toFixed(1)}%`}</td>
                 <td>${escapeHtml(r.room)}</td>
                 <td class="money">${money(r.opening)}</td>
                 <td class="money">${money(r.buyIn)}</td>
@@ -1496,9 +1453,9 @@
     }
     function exportCsv() {
       if (!generated.length) return toast("請先生成劇本");
-      const rows = [["方案","節奏","局數","局型","系統局觸發率","房間","開局餘額","本局帶入","結果","胡法/輸法","台數","原始單局分","门骰加倍","結算單局分","倍率","毛額","服務費","實際變動","水位","結算後餘額","下局房間","下局開局餘額","場次轉換"]];
+      const rows = [["方案","局數","房間","開局餘額","本局帶入","結果","胡法/輸法","台數","原始單局分","门骰加倍","結算單局分","倍率","毛額","服務費","實際變動","水位","結算後餘額","下局房間","下局開局餘額","場次轉換"]];
       generated.forEach(v => v.rounds.forEach(r => rows.push([
-        `方案${v.id}`, v.style, r.index, r.convergenceRound ? "終局收斂" : r.systemRound ? "系統局" : "普通局", r.convergenceRound ? "" : r.systemTriggerProbability, r.room, r.opening, r.buyIn, r.result, r.methodText, r.tai,
+        `方案${v.id}`, r.index, r.room, r.opening, r.buyIn, r.result, r.methodText, r.tai,
         r.baseScore, r.doorDiceTriggered ? "是" : "否", r.score, r.multiplier, r.gross, r.serviceFee, r.actual, r.waterAfter, r.ending, r.nextRoom,
         r.nextRoom === "劇本期結束" ? "" : r.nextOpening, r.transition
       ])));
