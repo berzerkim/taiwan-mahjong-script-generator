@@ -511,7 +511,12 @@
               <label for="tsumoLossMulti">他家自摸輸倍率</label>
               <input id="tsumoLossMulti" data-setting="tsumoLossMulti" type="number" min="1" />
             </div>
+            <div class="field">
+              <label for="doorDiceTripleRate">门骰加倍概率（%）</label>
+              <input id="doorDiceTripleRate" data-setting="doorDiceTripleRate" type="number" min="0" max="100" step="0.1" />
+            </div>
           </div>
+          <p class="field-help">每個勝負局獨立判定；觸發後「底分＋台價×台數」先乘 3，再套用胡法/輸法倍率及服務費。平局不觸發。</p>
         </div>
 
         <div class="form-section">
@@ -579,7 +584,8 @@
         seed: 20261217, scriptCount: 3,
         waterMode: "rtp", rtpTarget: 100, fixedWater: 0, drawRate: 10,
         waterFeeMode: "deduct", systemBaseRate: 80, systemDecay: 20, systemMinRate: 10,
-        ronWinMulti: 1, tsumoWinMulti: 3, discardLossMulti: 1, tsumoLossMulti: 1
+        ronWinMulti: 1, tsumoWinMulti: 3, discardLossMulti: 1, tsumoLossMulti: 1,
+        doorDiceTripleRate: 0
       },
       rooms: [
         { name: "新手館", min: 2000, max: 10000, base: 100, tai: 100, fee: 5 },
@@ -734,6 +740,7 @@
       if (s.waterMode === "rtp" && (s.rtpTarget == null || s.rtpTarget < 0)) errors.push("RTP 水位必須是大於等於 0 的百分比");
       if (s.waterMode === "fixed" && s.fixedWater == null) errors.push("固定淨輸贏水位不能留空");
       if (s.drawRate == null || s.drawRate < 0 || s.drawRate > 100) errors.push("平局概率必須為 0～100%");
+      if (s.doorDiceTripleRate == null || s.doorDiceTripleRate < 0 || s.doorDiceTripleRate > 100) errors.push("门骰加倍概率必須為 0～100%");
       if (s.systemBaseRate == null || s.systemBaseRate < 0 || s.systemBaseRate > 100) errors.push("系統局初始觸發概率必須為 0～100%");
       if (s.systemDecay == null || s.systemDecay < 0 || s.systemDecay > 100) errors.push("系統局每次衰減必須為 0～100 個百分點");
       if (s.systemMinRate == null || s.systemMinRate < 0 || s.systemMinRate > 100) errors.push("系統局最低觸發概率必須為 0～100%");
@@ -1157,6 +1164,7 @@
         if (opening < room.min) {
           return { error: `第 ${index + 1} 局進入「${room.name}」需至少 ${money(room.min)}，但只有 ${money(opening)}` };
         }
+        const doorDiceTriggered = rng() < s.doorDiceTripleRate / 100;
 
         const remainingAfter = roomsByRound.length - index - 1;
         const minWins = effectiveMinWins(s, roomsByRound.length);
@@ -1177,6 +1185,7 @@
             const transition = transitionAfter(room, nextRoom, opening);
             if (transition.valid) candidates.push({
               result, method: "", methodText: "他家互相點炮", tai: null, score: 0, multiplier: null,
+              baseScore: 0, doorDiceTriggered: false,
               gross: 0, serviceFee: 0, theoretical: 0, actual: 0, ending: opening, transition
             });
           } else {
@@ -1187,7 +1196,8 @@
             shuffle(taiValues, rng);
             for (const method of shuffle(["自摸", "點炮"], rng)) {
               for (const tai of taiValues) {
-                const score = room.base + room.tai * tai;
+                const baseScore = room.base + room.tai * tai;
+                const score = baseScore * (doorDiceTriggered ? 3 : 1);
                 const multiplier = result === "贏"
                   ? (method === "自摸" ? s.tsumoWinMulti : s.ronWinMulti)
                   : (method === "自摸" ? s.tsumoLossMulti : s.discardLossMulti);
@@ -1203,7 +1213,8 @@
                   methodText: result === "贏"
                     ? (method === "自摸" ? "玩家自摸" : "玩家點炮胡")
                     : (method === "自摸" ? "對手自摸" : "玩家點炮"),
-                  tai, score, multiplier, gross, serviceFee, theoretical, actual, ending, transition
+                  tai, baseScore, doorDiceTriggered, score, multiplier,
+                  gross, serviceFee, theoretical, actual, ending, transition
                 });
               }
             }
@@ -1334,7 +1345,7 @@
         const created = createControlledRounds(s, route.rooms, style, rng);
         if (created.error) { reasons.add(created.error); continue; }
         const scriptKey = created.rounds.map(round =>
-          `${round.room}-${round.result}-${round.method}-${round.tai ?? "-"}`
+          `${round.room}-${round.result}-${round.method}-${round.tai ?? "-"}-${round.doorDiceTriggered ? 1 : 0}`
         ).join("|");
         if (usedScripts.has(scriptKey)) continue;
         usedScripts.add(scriptKey);
@@ -1415,6 +1426,7 @@
           : variant.totals.waterWon > 0 ? "∞" : "—";
         const systemRounds = rounds.filter(round => round.systemRound).length;
         const convergenceRounds = rounds.filter(round => round.convergenceRound).length;
+        const doorDiceRounds = rounds.filter(round => round.doorDiceTriggered).length;
         return `<article class="panel variant">
           <div class="variant-head">
             <div>
@@ -1430,6 +1442,7 @@
                 <span class="metric">終局偏差 <b>${distanceText(state.settings, variant.targetDistance)}</b></span>
                 <span class="metric">淨輸贏 <b>${variant.totals.net > 0 ? "+" : ""}${money(variant.totals.net)}</b></span>
                 <span class="metric">系統局 <b>${systemRounds}</b> / 收斂局 <b>${convergenceRounds}</b></span>
+                <span class="metric">门骰加倍 <b>${doorDiceRounds}</b> 局</span>
                 <span class="metric">期末餘額 <b>${money(rounds.at(-1).ending)}</b></span>
               </div>
             </div>
@@ -1439,7 +1452,7 @@
             <table>
               <thead><tr>
                 <th>局</th><th>局型</th><th>觸發率</th><th>房間</th><th>開局餘額</th><th>本局帶入</th><th>結果</th><th>胡法/輸法</th><th>台數</th>
-                <th>單局分</th><th>倍率</th><th>毛額</th><th>服務費</th><th>實際變動</th><th>水位</th><th>結算後</th><th>下局房間</th><th>場次轉換</th>
+                <th>原始單局分</th><th>门骰加倍</th><th>結算單局分</th><th>倍率</th><th>毛額</th><th>服務費</th><th>實際變動</th><th>水位</th><th>結算後</th><th>下局房間</th><th>場次轉換</th>
               </tr></thead>
               <tbody>${rounds.map(r => `<tr>
                 <td>${r.index}</td>
@@ -1451,6 +1464,8 @@
                 <td class="${resultClass(r.result)}">${r.result}</td>
                 <td>${r.methodText}</td>
                 <td>${r.tai == null ? "—" : `<span class="tai-badge">${r.tai}</span>`}</td>
+                <td class="money">${r.result === "平" ? "—" : money(r.baseScore)}</td>
+                <td>${r.doorDiceTriggered ? "是（×3）" : "否"}</td>
                 <td class="money">${r.result === "平" ? "—" : money(r.score)}</td>
                 <td>${r.multiplier == null ? "—" : `×${r.multiplier}`}</td>
                 <td class="money">${r.result === "平" ? "—" : money(r.gross)}</td>
@@ -1481,10 +1496,10 @@
     }
     function exportCsv() {
       if (!generated.length) return toast("請先生成劇本");
-      const rows = [["方案","節奏","局數","局型","系統局觸發率","房間","開局餘額","本局帶入","結果","胡法/輸法","台數","單局分","倍率","毛額","服務費","實際變動","水位","結算後餘額","下局房間","下局開局餘額","場次轉換"]];
+      const rows = [["方案","節奏","局數","局型","系統局觸發率","房間","開局餘額","本局帶入","結果","胡法/輸法","台數","原始單局分","门骰加倍","結算單局分","倍率","毛額","服務費","實際變動","水位","結算後餘額","下局房間","下局開局餘額","場次轉換"]];
       generated.forEach(v => v.rounds.forEach(r => rows.push([
         `方案${v.id}`, v.style, r.index, r.convergenceRound ? "終局收斂" : r.systemRound ? "系統局" : "普通局", r.convergenceRound ? "" : r.systemTriggerProbability, r.room, r.opening, r.buyIn, r.result, r.methodText, r.tai,
-        r.score, r.multiplier, r.gross, r.serviceFee, r.actual, r.waterAfter, r.ending, r.nextRoom,
+        r.baseScore, r.doorDiceTriggered ? "是" : "否", r.score, r.multiplier, r.gross, r.serviceFee, r.actual, r.waterAfter, r.ending, r.nextRoom,
         r.nextRoom === "劇本期結束" ? "" : r.nextOpening, r.transition
       ])));
       const csv = rows.map(row => row.map(value => `"${String(value).replaceAll('"', '""')}"`).join(",")).join("\n");
