@@ -1357,10 +1357,33 @@
       saveLocal();
     }
 
+    function runGeneration() {
+      const button = document.getElementById("generate");
+      button.disabled = true;
+      button.textContent = "生成中…";
+      setStatus("", "正在生成劇本", "正在計算符合條件的方案，請稍候。");
+      toast("正在生成劇本…");
+
+      requestAnimationFrame(() => setTimeout(() => {
+        try {
+          generateScripts();
+          toast(generated.length ? `已生成 ${generated.length} 套劇本` : "無法生成，請查看右側原因");
+        } catch (error) {
+          console.error(error);
+          showError(`生成時發生錯誤：${error?.message || error}。請嘗試恢復預設後重新設定條件`);
+          toast("生成失敗，已顯示錯誤原因");
+        } finally {
+          button.disabled = false;
+          updateConditionalFields();
+        }
+      }, 0));
+    }
+
     function setStatus(type, title, detail) {
       const el = document.getElementById("status");
       el.className = `panel status ${type}`;
-      el.innerHTML = `<div><strong>${escapeHtml(title)}</strong><span>${escapeHtml(detail)}</span></div><span class="status-chip">${type === "ok" ? "驗算通過" : "需要調整"}</span>`;
+      const chip = type === "ok" ? "驗算通過" : type === "error" ? "需要調整" : "處理中";
+      el.innerHTML = `<div><strong>${escapeHtml(title)}</strong><span>${escapeHtml(detail)}</span></div><span class="status-chip">${chip}</span>`;
     }
     function showError(message) {
       generated = [];
@@ -1481,7 +1504,7 @@
       readForm();
       updateConditionalFields();
     }));
-    document.getElementById("generate").addEventListener("click", generateScripts);
+    document.getElementById("generate").addEventListener("click", runGeneration);
     document.getElementById("saveConfig").addEventListener("click", exportConfig);
     document.getElementById("exportJson").addEventListener("click", exportJson);
     document.getElementById("exportCsv").addEventListener("click", exportCsv);
